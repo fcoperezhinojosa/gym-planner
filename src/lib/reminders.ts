@@ -91,7 +91,7 @@ export function buildReminderPayload({
   if (missingIntake && missingActivity) {
     return {
       title: "Cierre del día",
-      body: "¿Has caminado o entrenado hoy? Registra tu actividad y las kcal en un momento.",
+      body: "¿Cuánto has caminado o qué actividades extra has hecho hoy? Añádelas junto a tus kcal.",
       url: "/cierre",
       tag: "daily-reminder",
     };
@@ -106,7 +106,7 @@ export function buildReminderPayload({
   }
   return {
     title: "¿Algo de actividad hoy?",
-    body: "Si has caminado o hecho ejercicio, regístralo antes de cerrar el día.",
+    body: "¿Cuánto has caminado o qué actividades extra has hecho hoy? Regístralo antes de cerrar el día.",
     url: "/cierre",
     tag: "daily-reminder",
   };

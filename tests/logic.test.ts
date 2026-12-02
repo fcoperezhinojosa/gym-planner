@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { propagate, applyToAll, nextSet } from "../src/lib/sets";
-import { normalizeSlot, resolveDay, weekIndexFor } from "../src/lib/schedule";
+import { normalizeSlot, planSwapOverrides, resolveDay, slotsEqual, weekIndexFor } from "../src/lib/schedule";
 import { addDays, isoWeekday, startOfWeek, todayISO, daysInMonth, addMonths } from "../src/lib/dates";
 import {
   ACTIVITY_TYPES,
@@ -32,6 +32,7 @@ import {
 } from "../src/lib/rest-motivation";
 import { calendarCellEmojis, doneDayEmojis, doneDayTitle } from "../src/lib/week";
 import { reconcileRestWithNative, type NativeRestState } from "../src/lib/native-rest-timer";
+import { formatNextReminderLabel, shouldAutoSyncNativeReminder } from "../src/lib/native-daily-reminder";
 import type { CalendarDay } from "../src/lib/data";
 
 describe("propagate", () => {
@@ -118,6 +119,52 @@ describe("schedule", () => {
     // Gimnasio + actividades
     expect(normalizeSlot({ ...base, kind: "workout", routineId: 1, activityType: null, extraActivities: ["walking"] }).extraActivities).toEqual(["walking"]);
     expect(normalizeSlot({ ...base, kind: "rest", activityType: null, extraActivities: [] }).extraActivities).toEqual([]);
+  });
+  it("calcula overrides al intercambiar dos días y limpia excepciones al deshacer", () => {
+    const plan = { startDate: "2026-11-30", cycleWeeks: 1 };
+    const days = [
+      { weekIndex: 0, weekday: 3, kind: "workout" as const, routineId: 10, activityType: null, extraActivities: ["walking"], label: "Cuádriceps" },
+      { weekIndex: 0, weekday: 4, kind: "rest" as const, routineId: null, activityType: null, extraActivities: [], label: null },
+      { weekIndex: 0, weekday: 5, kind: "workout" as const, routineId: 20, activityType: null, extraActivities: [], label: null },
+    ];
+
+    // Miércoles (Pierna + Caminar) → Jueves (Descanso)
+    const first = planSwapOverrides("2026-12-02", "2026-12-03", plan, days, []);
+    expect(first.changed).toBe(true);
+    expect(first.from).toEqual({ kind: "rest", routineId: null, activityType: null, extraActivities: [], label: null });
+    expect(first.to).toEqual({ kind: "workout", routineId: 10, activityType: null, extraActivities: ["walking"], label: "Cuádriceps" });
+
+    // Deshacer el intercambio devuelve ambos días al plan base (overrides = null)
+    const afterFirst = [
+      { date: "2026-12-02", ...first.from! },
+      { date: "2026-12-03", ...first.to! },
+    ];
+    const undone = planSwapOverrides("2026-12-02", "2026-12-03", plan, days, afterFirst);
+    expect(undone).toEqual({ changed: true, from: null, to: null });
+
+    // Dos días iguales (dos descansos) no generan cambios
+    const same = planSwapOverrides("2026-12-03", "2026-12-06", plan, days, []);
+    expect(same.changed).toBe(false);
+
+    // Intercambio entre dos entrenos (Mié ↔ Vie)
+    const twoWorkouts = planSwapOverrides("2026-12-02", "2026-12-04", plan, days, []);
+    expect(twoWorkouts.changed).toBe(true);
+    expect(twoWorkouts.from?.routineId).toBe(20);
+    expect(twoWorkouts.to?.routineId).toBe(10);
+
+    // slotsEqual detecta diferencias en extras y nota
+    expect(
+      slotsEqual(
+        { kind: "workout", routineId: 10, activityType: null, extraActivities: ["walking"], label: "A" },
+        { kind: "workout", routineId: 10, activityType: null, extraActivities: ["walking"], label: "A" },
+      ),
+    ).toBe(true);
+    expect(
+      slotsEqual(
+        { kind: "workout", routineId: 10, activityType: null, extraActivities: ["walking"], label: "A" },
+        { kind: "workout", routineId: 10, activityType: null, extraActivities: [], label: "A" },
+      ),
+    ).toBe(false);
   });
 });
 
@@ -552,5 +599,46 @@ describe("reconciliación del temporizador externo Android", () => {
     expect(reconcileRestWithNative({ ...baseNative, active: false, lastAction: "none" }, 42, 1_020_000)).toEqual({
       kind: "keep",
     });
+  });
+});
+
+describe("recordatorio diario nativo Android", () => {
+  it("decide cuándo sincronizar preferencias del perfil hacia AlarmManager", () => {
+    expect(
+      shouldAutoSyncNativeReminder(
+        { configured: false, enabled: false, hour: 21, minute: 0 },
+        { enabled: true, hour: 21 },
+      ),
+    ).toBe(true);
+    expect(
+      shouldAutoSyncNativeReminder(
+        { configured: true, enabled: true, hour: 21, minute: 0 },
+        { enabled: true, hour: 21 },
+      ),
+    ).toBe(false);
+    expect(
+      shouldAutoSyncNativeReminder(
+        { configured: true, enabled: true, hour: 21, minute: 0 },
+        { enabled: true, hour: 22 },
+      ),
+    ).toBe(true);
+    expect(
+      shouldAutoSyncNativeReminder(
+        { configured: true, enabled: true, hour: 21, minute: 0 },
+        { enabled: false, hour: 21 },
+      ),
+    ).toBe(true);
+  });
+
+  it("formatea la etiqueta del próximo aviso para hoy, mañana y fechas futuras", () => {
+    const baseNow = new Date(2026, 11, 2, 10, 0, 0).getTime(); // 2 dic 2026 10:00 local
+    const today21 = new Date(2026, 11, 2, 21, 0, 0).getTime();
+    const tomorrow21 = new Date(2026, 11, 3, 21, 0, 0).getTime();
+    const later = new Date(2026, 11, 5, 20, 30, 0).getTime();
+
+    expect(formatNextReminderLabel(today21, baseNow)).toBe("Hoy a las 21:00");
+    expect(formatNextReminderLabel(tomorrow21, baseNow)).toBe("Mañana a las 21:00");
+    expect(formatNextReminderLabel(later, baseNow)).toBe("05/12 a las 20:30");
+    expect(formatNextReminderLabel(0, baseNow)).toBeNull();
   });
 });

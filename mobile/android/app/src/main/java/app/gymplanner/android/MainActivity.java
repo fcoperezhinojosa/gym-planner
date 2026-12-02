@@ -9,7 +9,26 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(RestTimerPlugin.class);
+        registerPlugin(DailyReminderPlugin.class);
         super.onCreate(savedInstanceState);
+        handleReminderIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleReminderIntent(intent);
+    }
+
+    private void handleReminderIntent(Intent intent) {
+        if (intent == null) return;
+        String openPath = intent.getStringExtra(DailyReminderScheduler.EXTRA_OPEN_PATH);
+        if (openPath != null && !openPath.isEmpty()) {
+            intent.removeExtra(DailyReminderScheduler.EXTRA_OPEN_PATH);
+            DailyReminderScheduler.cancelNotification(this);
+            DailyReminderPlugin.dispatchOpenRoute(openPath);
+        }
     }
 
     @Override

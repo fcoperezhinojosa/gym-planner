@@ -239,4 +239,46 @@ describe("db schema indexes & phase 3 queries (PGlite)", () => {
     const [updated] = await db.select().from(s.sessionExercises).where(eq(s.sessionExercises.id, se.id));
     expect(updated.notes).toBe("Asiento en 5, codos 45°");
   });
+
+  it("intercambia calendarOverrides de forma atómica en una transacción y limpia al revertir", async () => {
+    const [r] = await db.insert(s.routines).values({ userId, name: "Pierna" }).returning({ id: s.routines.id });
+    const restSlot = { kind: "rest", routineId: null, activityType: null, extraActivities: [], label: null };
+    const workoutSlot = { kind: "workout", routineId: r.id, activityType: null, extraActivities: ["walking"], label: "Cuádriceps" };
+
+    await db.transaction(async (tx) => {
+      for (const [date, slot] of [
+        ["2026-12-02", restSlot],
+        ["2026-12-03", workoutSlot],
+      ] as const) {
+        await tx
+          .insert(s.calendarOverrides)
+          .values({ userId, date, ...slot })
+          .onConflictDoUpdate({ target: [s.calendarOverrides.userId, s.calendarOverrides.date], set: slot });
+      }
+    });
+
+    const swapped = await db
+      .select()
+      .from(s.calendarOverrides)
+      .where(and(eq(s.calendarOverrides.userId, userId), inArray(s.calendarOverrides.date, ["2026-12-02", "2026-12-03"])))
+      .orderBy(asc(s.calendarOverrides.date));
+    expect(swapped).toHaveLength(2);
+    expect(swapped[0].kind).toBe("rest");
+    expect(swapped[1].kind).toBe("workout");
+    expect(swapped[1].routineId).toBe(r.id);
+
+    await db.transaction(async (tx) => {
+      for (const date of ["2026-12-02", "2026-12-03"]) {
+        await tx
+          .delete(s.calendarOverrides)
+          .where(and(eq(s.calendarOverrides.userId, userId), eq(s.calendarOverrides.date, date)));
+      }
+    });
+
+    const afterUndo = await db
+      .select()
+      .from(s.calendarOverrides)
+      .where(and(eq(s.calendarOverrides.userId, userId), inArray(s.calendarOverrides.date, ["2026-12-02", "2026-12-03"])));
+    expect(afterUndo).toHaveLength(0);
+  });
 });

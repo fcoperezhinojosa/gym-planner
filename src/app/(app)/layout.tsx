@@ -1,11 +1,23 @@
 import { Suspense } from "react";
 import { Nav } from "@/components/Nav";
+import { NativeDailyReminderAutoSync, NativeDailyReminderBridge } from "@/components/NativeDailyReminderBridge";
 import { SessionBootOverlay } from "@/components/SessionBootOverlay";
+import { getCurrentUser } from "@/lib/auth";
+
+async function NativeDailyReminderSyncServer() {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  return <NativeDailyReminderAutoSync enabled={user.reminderEnabled} hour={user.reminderHour} />;
+}
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="min-h-dvh md:pl-56">
       <SessionBootOverlay />
+      <Suspense fallback={null}>
+        <NativeDailyReminderBridge />
+        <NativeDailyReminderSyncServer />
+      </Suspense>
       <Suspense>
         <Nav />
       </Suspense>

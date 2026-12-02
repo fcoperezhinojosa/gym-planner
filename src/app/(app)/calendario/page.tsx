@@ -5,7 +5,7 @@ import { CalendarView } from "@/components/CalendarView";
 import { requireUser } from "@/lib/auth";
 import { getCalendar, listRoutineOptions } from "@/lib/data";
 import { addDays, daysInMonth, isValidISODate, isoWeekday, startOfMonth, todayISO } from "@/lib/dates";
-import { summarizeDays } from "@/lib/week";
+import { dayDone, summarizeDays } from "@/lib/week";
 import CalendarLoading from "./loading";
 
 export const metadata: Metadata = { title: "Calendario" };
@@ -24,6 +24,7 @@ async function CalendarContent({ searchParams }: Pick<PageProps<"/calendario">, 
   const today = todayISO();
   const selected = isValidISODate(sp.d) ? sp.d : today;
   const month = isValidISODate(sp.m) ? startOfMonth(sp.m) : startOfMonth(selected);
+  const moveParam = isValidISODate(sp.move) && sp.move >= today ? sp.move : null;
   const lead = isoWeekday(month) - 1;
   const gridStart = addDays(month, -lead);
   const cells = Math.ceil((lead + daysInMonth(month)) / 7) * 7;
@@ -31,12 +32,22 @@ async function CalendarContent({ searchParams }: Pick<PageProps<"/calendario">, 
   const inMonth = days.filter((d) => d.date.startsWith(month.slice(0, 7)));
   const sum = summarizeDays(inMonth, today);
 
+  let initialMoveSource = moveParam ? (days.find((d) => d.date === moveParam) ?? null) : null;
+  if (moveParam && !initialMoveSource) {
+    const [fetched] = await getCalendar(user.id, moveParam, 1);
+    initialMoveSource = fetched ?? null;
+  }
+  if (initialMoveSource && dayDone(initialMoveSource)) {
+    initialMoveSource = null;
+  }
+
   return (
     <CalendarView
       key={month}
       month={month}
       today={today}
       initialSelected={selected}
+      initialMoveSource={initialMoveSource}
       days={days}
       routineOptions={routineOptions}
       summary={sum}

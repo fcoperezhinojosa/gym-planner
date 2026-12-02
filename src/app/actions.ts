@@ -1,7 +1,7 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { and, asc, desc, eq, gte, inArray, isNull, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { refresh, updateTag } from "next/cache";
 import { RedirectType, redirect } from "next/navigation";
 import { getDb, schema as s, type DB } from "@/db";
@@ -18,7 +18,7 @@ import {
   type Intensity,
 } from "@/lib/kcal";
 import { isSex } from "@/lib/energy";
-import { normalizeSlot } from "@/lib/schedule";
+import { normalizeSlot, planSwapOverrides, type DayKind } from "@/lib/schedule";
 import { generateToken } from "@/lib/api-tokens";
 import { cacheTags } from "@/lib/cache-tags";
 import { lastSetsByExercise } from "@/lib/data";
@@ -402,6 +402,97 @@ export async function setOverride(date: string, slot: SlotInput | null) {
   }
   updateTag(cacheTags.calendar(user.id));
   refresh();
+}
+
+export async function swapCalendarDays(
+  fromDate: string,
+  toDate: string,
+): Promise<{ ok: true; changed: boolean } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isValidISODate(fromDate) || !isValidISODate(toDate)) {
+    return { ok: false, error: "Fechas no válidas" };
+  }
+  if (fromDate === toDate) {
+    return { ok: true, changed: false };
+  }
+  const today = todayISO();
+  if (fromDate < today || toDate < today) {
+    return { ok: false, error: "Solo se pueden mover días de hoy en adelante" };
+  }
+
+  const db = await getDb();
+  const dates = [fromDate, toDate];
+  const [[plan], existingOverrides, finishedSessions, existingActivities] = await Promise.all([
+    db
+      .select()
+      .from(s.plans)
+      .where(and(eq(s.plans.userId, user.id), eq(s.plans.isActive, true)))
+      .orderBy(desc(s.plans.id))
+      .limit(1),
+    db
+      .select()
+      .from(s.calendarOverrides)
+      .where(and(eq(s.calendarOverrides.userId, user.id), inArray(s.calendarOverrides.date, dates))),
+    db
+      .select({ date: s.workoutSessions.date })
+      .from(s.workoutSessions)
+      .where(
+        and(
+          eq(s.workoutSessions.userId, user.id),
+          inArray(s.workoutSessions.date, dates),
+          isNotNull(s.workoutSessions.endedAt),
+        ),
+      )
+      .limit(1),
+    db
+      .select({ date: s.activities.date })
+      .from(s.activities)
+      .where(and(eq(s.activities.userId, user.id), inArray(s.activities.date, dates)))
+      .limit(1),
+  ]);
+
+  if (finishedSessions.length > 0 || existingActivities.length > 0) {
+    return { ok: false, error: "No se puede mover un día que ya tiene entreno o actividad registrada" };
+  }
+
+  const planDays = plan
+    ? (await db.select().from(s.planDays).where(eq(s.planDays.planId, plan.id))).map((d) => ({
+        ...d,
+        kind: d.kind as DayKind,
+      }))
+    : [];
+
+  const overrides = existingOverrides.map((o) => ({ ...o, kind: o.kind as DayKind }));
+  const swap = planSwapOverrides(fromDate, toDate, plan ?? null, planDays, overrides);
+  if (!swap.changed) {
+    return { ok: true, changed: false };
+  }
+
+  await db.transaction(async (tx) => {
+    const writes: [string, typeof swap.from][] = [
+      [fromDate, swap.from],
+      [toDate, swap.to],
+    ];
+    for (const [date, slot] of writes) {
+      if (!slot) {
+        await tx
+          .delete(s.calendarOverrides)
+          .where(and(eq(s.calendarOverrides.userId, user.id), eq(s.calendarOverrides.date, date)));
+      } else {
+        await tx
+          .insert(s.calendarOverrides)
+          .values({ userId: user.id, date, ...slot })
+          .onConflictDoUpdate({
+            target: [s.calendarOverrides.userId, s.calendarOverrides.date],
+            set: slot,
+          });
+      }
+    }
+  });
+
+  updateTag(cacheTags.calendar(user.id));
+  refresh();
+  return { ok: true, changed: true };
 }
 
 /* ───────────── Sesiones ───────────── */

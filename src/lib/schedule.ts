@@ -80,6 +80,52 @@ function pick(d: DaySlot): DaySlot {
   return { kind: d.kind, routineId: d.routineId, activityType: d.activityType, extraActivities: d.extraActivities ?? [], label: d.label };
 }
 
+/** Compara dos slots ya normalizados para saber si representan el mismo plan de día. */
+export function slotsEqual(a: DaySlot, b: DaySlot): boolean {
+  const na = normalizeSlot(pick(a));
+  const nb = normalizeSlot(pick(b));
+  return (
+    na.kind === nb.kind &&
+    (na.routineId ?? null) === (nb.routineId ?? null) &&
+    (na.activityType ?? null) === (nb.activityType ?? null) &&
+    (na.label ?? null) === (nb.label ?? null) &&
+    na.extraActivities.length === nb.extraActivities.length &&
+    na.extraActivities.every((x, i) => x === nb.extraActivities[i])
+  );
+}
+
+/**
+ * Calcula los dos overrides resultantes de intercambiar dos fechas.
+ * Si al intercambiar un día vuelve a coincidir con su plan base, devuelve `null`
+ * para borrar el override en vez de guardar una excepción redundante.
+ */
+export function planSwapOverrides(
+  fromDate: string,
+  toDate: string,
+  plan: PlanLike | null,
+  days: PlanDayLike[],
+  overrides: OverrideLike[] = [],
+): { changed: boolean; from: DaySlot | null; to: DaySlot | null } {
+  const fromCurrent = normalizeSlot(pick(resolveDay(fromDate, plan, days, overrides)));
+  const toCurrent = normalizeSlot(pick(resolveDay(toDate, plan, days, overrides)));
+  const fromBase = normalizeSlot(pick(resolveDay(fromDate, plan, days, [])));
+  const toBase = normalizeSlot(pick(resolveDay(toDate, plan, days, [])));
+
+  if (slotsEqual(fromCurrent, toCurrent)) {
+    return {
+      changed: false,
+      from: slotsEqual(fromCurrent, fromBase) ? null : fromCurrent,
+      to: slotsEqual(toCurrent, toBase) ? null : toCurrent,
+    };
+  }
+
+  return {
+    changed: true,
+    from: slotsEqual(toCurrent, fromBase) ? null : toCurrent,
+    to: slotsEqual(fromCurrent, toBase) ? null : fromCurrent,
+  };
+}
+
 export function weekLetter(i: number) {
   return String.fromCharCode(65 + i);
 }

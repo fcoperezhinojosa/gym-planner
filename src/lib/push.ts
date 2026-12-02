@@ -1,7 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import * as webpush from "web-push";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema as s } from "@/db";
 import {
   buildReminderPayload,
@@ -171,22 +171,11 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
       continue;
     }
 
-    const [todayActivities, todayWorkouts, todayIntake] = await Promise.all([
+    const [todayActivities, todayIntake] = await Promise.all([
       db
         .select({ id: s.activities.id })
         .from(s.activities)
         .where(and(eq(s.activities.userId, user.id), eq(s.activities.date, today)))
-        .limit(1),
-      db
-        .select({ id: s.workoutSessions.id })
-        .from(s.workoutSessions)
-        .where(
-          and(
-            eq(s.workoutSessions.userId, user.id),
-            eq(s.workoutSessions.date, today),
-            isNotNull(s.workoutSessions.endedAt),
-          ),
-        )
         .limit(1),
       db
         .select({ id: s.intakeLogs.id })
@@ -201,7 +190,8 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
       reminderHour: user.reminderHour,
       reminderTimeZone: user.reminderTimeZone,
       reminderLastSentDate: user.reminderLastSentDate,
-      hasActivityOrWorkoutToday: todayActivities.length > 0 || todayWorkouts.length > 0,
+      // El gimnasio no oculta el recordatorio de caminar/actividades adicionales.
+      hasActivityOrWorkoutToday: todayActivities.length > 0,
       hasIntakeToday: todayIntake.length > 0,
     });
 

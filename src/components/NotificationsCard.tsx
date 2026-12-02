@@ -1,7 +1,17 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useCallback, useEffect, useState } from "react";
 import { updateReminderSettings } from "@/app/actions";
+import {
+  configureNativeDailyReminder,
+  formatNextReminderLabel,
+  getNativeDailyReminderStatus,
+  isCapacitorNativeApp,
+  isNativeDailyReminderAvailable,
+  requestNativeDailyReminderPermission,
+  sendNativeDailyReminderTest,
+  type NativeDailyReminderStatus,
+} from "@/lib/native-daily-reminder";
 import { toast } from "./Toast";
 import { Button, cx, input, label } from "./ui";
 
@@ -21,7 +31,15 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
-type PushStatus = "checking" | "unsupported" | "unconfigured" | "denied" | "unsubscribed" | "subscribed";
+type PushStatus =
+  | "checking"
+  | "native-ready"
+  | "native-outdated"
+  | "unsupported"
+  | "unconfigured"
+  | "denied"
+  | "unsubscribed"
+  | "subscribed";
 
 export function NotificationsCard({
   reminderEnabled,
@@ -36,12 +54,19 @@ export function NotificationsCard({
 }) {
   const effectiveVapidKey = (vapidPublicKey ?? VAPID_PUBLIC_KEY).trim().replace(/^['"]|['"]$/g, "");
   const [status, setStatus] = useState<PushStatus>("checking");
+  const [nativeStatus, setNativeStatus] = useState<NativeDailyReminderStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
   const [detectedTz, setDetectedTz] = useState(reminderTimeZone);
 
   const [state, action, pending] = useActionState(updateReminderSettings, undefined);
+
+  const refreshNativeStatus = useCallback(async () => {
+    const next = await getNativeDailyReminderStatus();
+    if (next) setNativeStatus(next);
+    return next;
+  }, []);
 
   useEffect(() => {
     if (state?.ok) toast("Preferencias de recordatorio guardadas");
@@ -56,6 +81,32 @@ export function NotificationsCard({
         const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (resolved) tz = resolved;
       } catch {}
+
+      if (isNativeDailyReminderAvailable()) {
+        const current = await getNativeDailyReminderStatus();
+        if (!active) return;
+        setDetectedTz(tz);
+        setStatus("native-ready");
+        if (current) {
+          setNativeStatus(current);
+          if (!current.configured || current.enabled !== reminderEnabled || current.hour !== reminderHour) {
+            const synced = await configureNativeDailyReminder({
+              enabled: reminderEnabled,
+              hour: reminderHour,
+              minute: 0,
+            });
+            if (active && synced) setNativeStatus(synced);
+          }
+        }
+        return;
+      }
+
+      if (isCapacitorNativeApp()) {
+        if (!active) return;
+        setDetectedTz(tz);
+        setStatus("native-outdated");
+        return;
+      }
 
       let nextStatus: PushStatus = "unsubscribed";
       if (!effectiveVapidKey) {
@@ -88,7 +139,81 @@ export function NotificationsCard({
     return () => {
       active = false;
     };
-  }, [reminderTimeZone, effectiveVapidKey]);
+  }, [reminderEnabled, reminderHour, reminderTimeZone, effectiveVapidKey]);
+
+  useEffect(() => {
+    if (status !== "native-ready") return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshNativeStatus();
+    };
+    const onFocus = () => void refreshNativeStatus();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [status, refreshNativeStatus]);
+
+  async function enableNativeNotifications() {
+    setBusy(true);
+    setPushError(null);
+    try {
+      const next = await requestNativeDailyReminderPermission();
+      if (next) {
+        setNativeStatus(next);
+        if (next.hasNotificationPermission) {
+          const configured = await configureNativeDailyReminder({
+            enabled: reminderEnabled,
+            hour: reminderHour,
+            minute: 0,
+          });
+          if (configured) setNativeStatus(configured);
+          toast("Notificaciones activadas en Android");
+        }
+      }
+    } catch {
+      setPushError("No se pudo activar el permiso de notificaciones en Android");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleSaveAction(formData: FormData) {
+    if (status === "native-ready") {
+      const nextEnabled = formData.get("reminderEnabled") === "on";
+      const parsedHour = Number(formData.get("reminderHour"));
+      void configureNativeDailyReminder({
+        enabled: nextEnabled,
+        hour: Number.isFinite(parsedHour) ? parsedHour : reminderHour,
+        minute: 0,
+      }).then((updated) => {
+        if (updated) setNativeStatus(updated);
+      });
+    }
+    action(formData);
+  }
+
+  async function sendNativeTest() {
+    setTesting(true);
+    setPushError(null);
+    try {
+      const res = await sendNativeDailyReminderTest();
+      if (!res?.sent) {
+        if (res?.reason === "permission_denied") {
+          setPushError("Activa primero el permiso de notificaciones en Android.");
+        } else {
+          setPushError("No se pudo mostrar la notificación de prueba.");
+        }
+        return;
+      }
+      toast("Notificación de prueba enviada · tócala para abrir Cierre del día");
+    } catch {
+      setPushError("Error enviando la notificación de prueba");
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function enablePush() {
     setBusy(true);
@@ -176,13 +301,67 @@ export function NotificationsCard({
     }
   }
 
+  const nextNativeLabel =
+    status === "native-ready" && nativeStatus?.enabled
+      ? formatNextReminderLabel(nativeStatus.nextTriggerAtMs)
+      : null;
+
   return (
     <div className="space-y-4">
       <div className="space-y-2">
         <p className="text-sm text-muted">
-          Recibe un aviso al final del día si aún no has registrado tus kcal o alguna actividad. Al tocarlo se abrirá{" "}
-          <strong className="text-fg">Cierre del día</strong> para añadirlo en segundos.
+          Recibe un aviso diario por la tarde-noche para apuntar cuánto has caminado, actividades adicionales y tus kcal.
+          Al tocarlo se abrirá <strong className="text-fg">Cierre del día</strong> para registrarlo en segundos.
         </p>
+
+        {status === "native-ready" && nativeStatus && (
+          <div className="space-y-2">
+            {!nativeStatus.hasNotificationPermission ? (
+              <div className="space-y-2">
+                <p className="rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-fg">
+                  Activa el permiso de notificaciones en Android para recibir el recordatorio diario.
+                </p>
+                <Button type="button" onClick={() => void enableNativeNotifications()} disabled={busy}>
+                  {busy ? "Activando…" : "Activar notificaciones en Android"}
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {nativeStatus.enabled ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-good/15 px-3 py-1 text-xs font-semibold text-good">
+                    <span className="h-2 w-2 rounded-full bg-good" />
+                    Activas en Android
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-card-2 px-3 py-1 text-xs font-semibold text-muted">
+                    Recordatorio pausado
+                  </span>
+                )}
+                <Button type="button" variant="secondary" size="sm" onClick={() => void sendNativeTest()} disabled={testing || busy}>
+                  {testing ? "Enviando…" : "Probar aviso"}
+                </Button>
+              </div>
+            )}
+            {nextNativeLabel && nativeStatus.hasNotificationPermission && (
+              <p className="text-xs text-muted">
+                Próximo aviso: <strong className="text-fg">{nextNativeLabel}</strong>
+              </p>
+            )}
+            {nativeStatus.hasNotificationPermission && !nativeStatus.batteryUnrestricted && (
+              <p className="rounded-xl border border-line bg-card-2 px-3 py-2 text-xs text-muted">
+                Consejo (OnePlus / Android): activa <strong className="text-fg">Batería sin restricciones</strong> en la
+                tarjeta superior para que Android no retrase el aviso nocturno.
+              </p>
+            )}
+          </div>
+        )}
+
+        {status === "native-outdated" && (
+          <p className="rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-fg">
+            Esta versión de la app Android aún no incluye el recordatorio diario nativo. Instala la última APK (
+            <code>android-latest</code>) para activarlo.
+          </p>
+        )}
 
         {status === "unconfigured" && (
           <p className="rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-fg">
@@ -193,7 +372,7 @@ export function NotificationsCard({
 
         {status === "unsupported" && (
           <p className="rounded-xl border border-line bg-card-2 px-3 py-2 text-xs text-muted">
-            Este navegador no soporta notificaciones Web Push. En Android usa Chrome con la app instalada; en iPhone
+            Este navegador no soporta notificaciones Web Push. En Android usa la app instalada (APK) o Chrome; en iPhone
             instálala primero en la pantalla de inicio (iOS 16.4+).
           </p>
         )}
@@ -231,14 +410,18 @@ export function NotificationsCard({
 
       <form
         key={`${reminderEnabled}|${reminderHour}|${reminderTimeZone}`}
-        action={action}
+        action={handleSaveAction}
         className={cx("space-y-3 border-t border-line pt-4")}
       >
         <input type="hidden" name="reminderTimeZone" value={detectedTz} />
         <label className="flex cursor-pointer items-center justify-between gap-3">
           <span>
             <span className="block text-sm font-medium">Recordatorio diario</span>
-            <span className="block text-xs text-muted">Solo avisa si hoy falta registrar kcal o actividad</span>
+            <span className="block text-xs text-muted">
+              {status === "native-ready"
+                ? "Te avisa cada día en este móvil para apuntar pasos, actividades extra y kcal"
+                : "Te recuerda apuntar pasos, actividades adicionales y kcal al final del día"}
+            </span>
           </span>
           <input
             type="checkbox"
@@ -253,7 +436,12 @@ export function NotificationsCard({
             <label className={label} htmlFor="reminderHour">
               Hora del aviso ({detectedTz})
             </label>
-            <select id="reminderHour" name="reminderHour" defaultValue={reminderHour} className={input}>
+            <select
+              id="reminderHour"
+              name="reminderHour"
+              defaultValue={reminderHour}
+              className={input}
+            >
               {HOURS.map((h) => (
                 <option key={h} value={h}>
                   {String(h).padStart(2, "0")}:00

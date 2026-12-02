@@ -5,17 +5,30 @@ import { cx } from "./ui";
 
 export type ToastTone = "good" | "danger" | "neutral";
 
+export type ToastAction = {
+  label: string;
+  onClick: () => void;
+};
+
+export type ToastOptions = {
+  action?: ToastAction;
+  durationMs?: number;
+};
+
 type ToastItem = {
   id: number;
   message: string;
   tone: ToastTone;
+  action?: ToastAction;
+  durationMs: number;
 };
 
 const listeners = new Set<(item: ToastItem) => void>();
 let nextId = 1;
 
-export function toast(message: string, tone: ToastTone = "good") {
-  const item: ToastItem = { id: nextId++, message, tone };
+export function toast(message: string, tone: ToastTone = "good", options?: ToastOptions) {
+  const durationMs = options?.durationMs ?? (options?.action ? 6000 : 3200);
+  const item: ToastItem = { id: nextId++, message, tone, action: options?.action, durationMs };
   for (const fn of listeners) fn(item);
 }
 
@@ -39,7 +52,7 @@ export function Toaster() {
       const t = setTimeout(() => {
         timerMap.delete(item.id);
         setItems((prev) => prev.filter((x) => x.id !== item.id));
-      }, 3200);
+      }, item.durationMs);
       timerMap.set(item.id, t);
     };
     listeners.add(add);
@@ -80,6 +93,20 @@ export function Toaster() {
             </span>
           )}
           <span className="min-w-0 flex-1">{t.message}</span>
+          {t.action && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const fn = t.action!.onClick;
+                dismiss(t.id);
+                fn();
+              }}
+              className="shrink-0 cursor-pointer rounded-lg bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent-ink transition hover:brightness-95 active:scale-[.97]"
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>
