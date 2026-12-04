@@ -1,6 +1,7 @@
 package app.gymplanner.android;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 
@@ -10,7 +11,9 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(RestTimerPlugin.class);
         registerPlugin(DailyReminderPlugin.class);
+        registerPlugin(SystemBarsPlugin.class);
         super.onCreate(savedInstanceState);
+        SystemBarsHelper.setup(this);
         handleReminderIntent(getIntent());
     }
 
@@ -47,6 +50,21 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         RestTimerService.cancelDoneNotification(this);
+        SystemBarsHelper.reapply(this);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        SystemBarsHelper.onConfigurationChanged(this, newConfig);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            SystemBarsHelper.reapply(this);
+        }
     }
 
     @Override
