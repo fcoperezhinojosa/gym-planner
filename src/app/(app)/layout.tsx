@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { io } from "next/cache";
+import { AppUpdateBanner } from "@/components/AppUpdateBanner";
 import { Nav } from "@/components/Nav";
 import { NativeDailyReminderAutoSync, NativeDailyReminderBridge } from "@/components/NativeDailyReminderBridge";
 import { SessionBootOverlay } from "@/components/SessionBootOverlay";
@@ -45,6 +46,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <Suspense>
         <Nav />
       </Suspense>
+      <AppUpdateBanner />
       <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-10">{children}</main>
     </div>
   );

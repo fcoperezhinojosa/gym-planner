@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RestTimerPlugin.class);
         registerPlugin(DailyReminderPlugin.class);
         registerPlugin(SystemBarsPlugin.class);
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         SystemBarsHelper.setup(this);
         handleReminderIntent(getIntent());

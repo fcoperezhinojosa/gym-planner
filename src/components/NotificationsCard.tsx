@@ -2,6 +2,8 @@
 
 import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
 import { updateReminderSettings, updateWorkoutReminderSettings } from "@/app/actions";
+import { getAndroidApkDownloadUrl } from "@/lib/app-update";
+import { openExternalApkUrl } from "@/lib/native-app-updater";
 import {
   configureNativeDailyReminder,
   configureNativeWorkoutReminder,
@@ -606,10 +608,19 @@ export function NotificationsCard({
         )}
 
         {status === "native-outdated" && (
-          <p className="rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-fg">
-            Esta versión de la app Android aún no incluye los avisos diarios nativos. Instala la última APK (
-            <code>android-latest</code>) para activarlos.
-          </p>
+          <div className="space-y-2 rounded-xl border border-warn/40 bg-warn-soft px-3 py-2.5 text-xs text-fg">
+            <p>
+              Esta versión de la app Android aún no incluye los avisos diarios nativos. Instala la última APK (
+              <code>android-latest</code>) para activarlos.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => openExternalApkUrl(getAndroidApkDownloadUrl())}
+            >
+              Descargar última APK
+            </Button>
+          </div>
         )}
 
         {status === "unconfigured" && (

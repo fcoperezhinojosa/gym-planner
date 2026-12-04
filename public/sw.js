@@ -4,9 +4,9 @@
  * - Resto de páginas (navegación): red primero, y si no hay red, la última copia guardada.
  * - /_next/static y fuentes: caché primero (los ficheros llevan hash).
  * - Imágenes de ejercicios: caché primero (los iconos propios no se congelan en caché).
- * Las Server Actions (POST) nunca se cachean; el cliente guarda sus cambios en cola local.
+ * - /api/* y Server Actions (POST): nunca se cachean; el cliente guarda sus cambios en cola local.
  */
-const VERSION = "v5";
+const VERSION = "v6";
 const SHELL = `shell-${VERSION}`;
 const PAGES = `pages-${VERSION}`;
 const STATIC = `static-${VERSION}`;
@@ -38,8 +38,48 @@ async function warmBootShell() {
   } catch {}
 }
 
+/** Limpia las cachés de HTML/shell manteniendo las imágenes cacheadas. */
+async function clearAppCaches() {
+  const keys = await caches.keys();
+  await Promise.all(
+    keys
+      .filter((key) => key.startsWith("shell-") || key.startsWith("pages-"))
+      .map((key) => caches.delete(key)),
+  );
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(warmBootShell().finally(() => self.skipWaiting()));
+  event.waitUntil(
+    warmBootShell().finally(() => {
+      // En la primera instalación activamos al instante; en actualizaciones esperamos
+      // al clic del usuario ("SKIP_WAITING") para que vea el aviso sin perder estado.
+      if (!self.registration.active) {
+        return self.skipWaiting();
+      }
+    }),
+  );
+});
+
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || typeof data !== "object") return;
+
+  if (data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+    return;
+  }
+
+  if (data.type === "CLEAR_APP_CACHES") {
+    event.waitUntil(
+      clearAppCaches()
+        .catch(() => {})
+        .finally(() => {
+          if (event.ports && event.ports[0]) {
+            event.ports[0].postMessage({ ok: true });
+          }
+        }),
+    );
+  }
 });
 
 self.addEventListener("activate", (event) => {
@@ -85,6 +125,10 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+
+  if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) {
+    return;
+  }
 
   if (request.mode === "navigate") {
     if (url.origin === self.location.origin && url.pathname === "/boot") {
