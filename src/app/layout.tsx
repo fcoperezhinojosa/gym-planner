@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+import { NativeSystemBarsSync } from "@/components/NativeSystemBarsSync";
 import { ServiceWorker } from "@/components/ServiceWorker";
 import { Toaster } from "@/components/Toast";
 
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_SCRIPT }} />
       </head>
       <body className="min-h-full">
+        <NativeSystemBarsSync />
         <ServiceWorker />
         {children}
         <Toaster />
