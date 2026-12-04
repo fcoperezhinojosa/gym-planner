@@ -23,6 +23,7 @@ import { generateToken } from "@/lib/api-tokens";
 import { cacheTags } from "@/lib/cache-tags";
 import { lastSetsByExercise } from "@/lib/data";
 import { isValidTimeZone } from "@/lib/reminders";
+import { isValidWorkoutTone, normalizeWorkoutMinute } from "@/lib/workout-motivation";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
 
@@ -976,6 +977,50 @@ export async function updateReminderSettings(_: FormState, form: FormData): Prom
   await db
     .update(s.users)
     .set({ reminderEnabled, reminderHour, reminderTimeZone })
+    .where(eq(s.users.id, user.id));
+  updateTag(cacheTags.userProfile(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export async function updateWorkoutReminderSettings(_: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const workoutReminderEnabled = form.get("workoutReminderEnabled") === "on";
+
+  const rawTime = str(form.get("workoutReminderTime"));
+  let workoutReminderHour = user.workoutReminderHour;
+  let workoutReminderMinute = normalizeWorkoutMinute(user.workoutReminderMinute);
+  const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(rawTime);
+  if (timeMatch) {
+    workoutReminderHour = clamp(Number(timeMatch[1]), 0, 23);
+    workoutReminderMinute = normalizeWorkoutMinute(Number(timeMatch[2]));
+  } else {
+    workoutReminderHour = clamp(Math.round(num(form.get("workoutReminderHour"), user.workoutReminderHour)), 0, 23);
+    workoutReminderMinute = normalizeWorkoutMinute(
+      Math.round(num(form.get("workoutReminderMinute"), user.workoutReminderMinute)),
+    );
+  }
+
+  const rawTone = str(form.get("workoutReminderTone"));
+  const workoutReminderTone = isValidWorkoutTone(rawTone) ? rawTone : user.workoutReminderTone;
+  const rawTz = str(form.get("reminderTimeZone"));
+  const reminderTimeZone = isValidTimeZone(rawTz) ? rawTz : user.reminderTimeZone;
+
+  const timeChanged =
+    workoutReminderHour !== user.workoutReminderHour ||
+    workoutReminderMinute !== user.workoutReminderMinute;
+
+  const db = await getDb();
+  await db
+    .update(s.users)
+    .set({
+      workoutReminderEnabled,
+      workoutReminderHour,
+      workoutReminderMinute,
+      workoutReminderTone,
+      reminderTimeZone,
+      ...(timeChanged ? { workoutReminderLastSentDate: null } : {}),
+    })
     .where(eq(s.users.id, user.id));
   updateTag(cacheTags.userProfile(user.id));
   refresh();

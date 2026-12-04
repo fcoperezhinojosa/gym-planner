@@ -1,4 +1,5 @@
 import { TIME_ZONE } from "./dates";
+import type { DayKind } from "./schedule";
 
 export type PushPayload = {
   title: string;
@@ -17,8 +18,11 @@ export function isValidTimeZone(tz: unknown): tz is string {
   }
 }
 
-/** Devuelve la fecha 'YYYY-MM-DD' y la hora local (0–23) para `now` en la zona horaria dada. */
-export function localHourAndDate(now: Date, timeZone: string): { date: string; hour: number } {
+/** Devuelve la fecha 'YYYY-MM-DD', hora (0–23) y minuto (0–59) locales para `now` en la zona horaria dada. */
+export function localTimeAndDate(
+  now: Date,
+  timeZone: string,
+): { date: string; hour: number; minute: number } {
   const tz = isValidTimeZone(timeZone) ? timeZone : TIME_ZONE;
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
@@ -26,14 +30,23 @@ export function localHourAndDate(now: Date, timeZone: string): { date: string; h
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
+    minute: "2-digit",
     hourCycle: "h23",
   }).formatToParts(now);
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
   const hour = Number(get("hour")) % 24;
+  const minute = Number(get("minute")) % 60;
   return {
     date: `${get("year")}-${get("month")}-${get("day")}`,
     hour,
+    minute,
   };
+}
+
+/** Devuelve la fecha 'YYYY-MM-DD' y la hora local (0–23) para `now` en la zona horaria dada. */
+export function localHourAndDate(now: Date, timeZone: string): { date: string; hour: number } {
+  const { date, hour } = localTimeAndDate(now, timeZone);
+  return { date, hour };
 }
 
 export type ReminderCheckInput = {
@@ -110,4 +123,61 @@ export function buildReminderPayload({
     url: "/cierre",
     tag: "daily-reminder",
   };
+}
+
+export type WorkoutReminderCheckInput = {
+  now: Date;
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  timeZone: string;
+  lastSentDate: string | null;
+  plannedKind: DayKind;
+  plannedSource: "override" | "plan" | "none";
+  alreadyStartedOrDoneToday: boolean;
+};
+
+export type WorkoutReminderDecision = {
+  shouldSend: boolean;
+  today: string;
+  reason?:
+    | "disabled"
+    | "wrong_time"
+    | "already_sent"
+    | "already_started"
+    | "rest_day";
+};
+
+/**
+ * Decide si toca enviar el aviso motivador de inicio de rutina en este momento.
+ * Usa bloques de 30 min (00–29 y 30–59) para absorber el jitter del scheduler en Vercel.
+ * Solo avisa cuando:
+ * - el recordatorio de entreno está activo,
+ * - coincide la franja de 30 min en su zona horaria,
+ * - aún no se ha enviado hoy,
+ * - el usuario no ha empezado/completado ya el entreno hoy,
+ * - y hoy no es un día de descanso en su plan activo (si no tiene plan, avisa todos los días).
+ */
+export function shouldSendWorkoutReminder(
+  input: WorkoutReminderCheckInput,
+): WorkoutReminderDecision {
+  const { date: today, hour, minute } = localTimeAndDate(input.now, input.timeZone);
+  if (!input.enabled) {
+    return { shouldSend: false, today, reason: "disabled" };
+  }
+  const targetSlot = input.minute >= 30 ? 30 : 0;
+  const currentSlot = minute >= 30 ? 30 : 0;
+  if (hour !== input.hour || currentSlot !== targetSlot) {
+    return { shouldSend: false, today, reason: "wrong_time" };
+  }
+  if (input.lastSentDate === today) {
+    return { shouldSend: false, today, reason: "already_sent" };
+  }
+  if (input.alreadyStartedOrDoneToday) {
+    return { shouldSend: false, today, reason: "already_started" };
+  }
+  if (input.plannedSource !== "none" && input.plannedKind === "rest") {
+    return { shouldSend: false, today, reason: "rest_day" };
+  }
+  return { shouldSend: true, today };
 }

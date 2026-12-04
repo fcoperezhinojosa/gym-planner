@@ -33,6 +33,18 @@ export const users = pgTable("users", {
   reminderTimeZone: text("reminder_time_zone").notNull().default("Europe/Madrid"),
   /** Última fecha (YYYY-MM-DD en su zona) en que se envió el recordatorio, para evitar duplicados. */
   reminderLastSentDate: date("reminder_last_sent_date"),
+  /** Recordatorio motivador antes de empezar la rutina (Web Push / Android nativo). */
+  workoutReminderEnabled: boolean("workout_reminder_enabled").notNull().default(false),
+  /** Hora local (0–23) del aviso para empezar la rutina. */
+  workoutReminderHour: integer("workout_reminder_hour").notNull().default(8),
+  /** Minuto local (0 o 30) del aviso para empezar la rutina. */
+  workoutReminderMinute: integer("workout_reminder_minute").notNull().default(0),
+  /** Estilo de mensajes motivadores: auto | funny | hype | tough */
+  workoutReminderTone: text("workout_reminder_tone").notNull().default("auto"),
+  /** Última fecha (YYYY-MM-DD en su zona) en que se envió el aviso de rutina. */
+  workoutReminderLastSentDate: date("workout_reminder_last_sent_date"),
+  /** Índice del último mensaje motivador enviado para evitar repetir dos días seguidos. */
+  workoutReminderLastMsgIdx: integer("workout_reminder_last_msg_idx"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

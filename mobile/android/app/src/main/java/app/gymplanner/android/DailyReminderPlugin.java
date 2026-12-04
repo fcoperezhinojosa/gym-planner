@@ -14,8 +14,9 @@ import com.getcapacitor.annotation.PermissionCallback;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Puente Capacitor (window.Capacitor.Plugins.DailyReminder) para configurar
- * el recordatorio diario nativo en Android y abrir `/cierre` al tocar la notificación.
+ * Puente Capacitor (window.Capacitor.Plugins.DailyReminder) para configurar:
+ * - el recordatorio diario de Cierre del día (abre `/cierre`), y
+ * - el aviso motivador para empezar la rutina (abre `/`).
  */
 @CapacitorPlugin(
     name = "DailyReminder",
@@ -58,7 +59,9 @@ public class DailyReminderPlugin extends Plugin {
     public void load() {
         super.load();
         DailyReminderScheduler.ensureChannel(getContext());
+        DailyReminderScheduler.ensureWorkoutChannel(getContext());
         DailyReminderScheduler.scheduleOrCancel(getContext());
+        DailyReminderScheduler.scheduleOrCancelWorkout(getContext());
         ROUTE_LISTENERS.addIfAbsent(routeListener);
     }
 
@@ -85,6 +88,28 @@ public class DailyReminderPlugin extends Plugin {
         DailyReminderScheduler.writePrefs(getContext(), enabled, hour, minute);
         DailyReminderScheduler.scheduleOrCancel(getContext());
         call.resolve(buildStatusObject());
+    }
+
+    @PluginMethod
+    public void getWorkoutStatus(PluginCall call) {
+        call.resolve(buildWorkoutStatusObject());
+    }
+
+    @PluginMethod
+    public void configureWorkout(PluginCall call) {
+        DailyReminderScheduler.WorkoutPrefs current = DailyReminderScheduler.readWorkoutPrefs(getContext());
+        boolean enabled = call.hasOption("enabled")
+            ? Boolean.TRUE.equals(call.getBoolean("enabled", current.enabled))
+            : current.enabled;
+        int hour = optInt(call, "hour", current.hour);
+        int minute = optInt(call, "minute", current.minute);
+        String tone = call.hasOption("tone") ? call.getString("tone", current.tone) : current.tone;
+        JSObject upcomingDaysObj = call.getObject("upcomingDays", null);
+        String daysJson = upcomingDaysObj != null ? upcomingDaysObj.toString() : null;
+
+        DailyReminderScheduler.writeWorkoutPrefs(getContext(), enabled, hour, minute, tone, daysJson);
+        DailyReminderScheduler.scheduleOrCancelWorkout(getContext());
+        call.resolve(buildWorkoutStatusObject());
     }
 
     @PluginMethod
@@ -135,6 +160,27 @@ public class DailyReminderPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void sendWorkoutTest(PluginCall call) {
+        boolean hasPerm = DailyReminderScheduler.hasNotificationPermission(getContext());
+        if (!hasPerm) {
+            JSObject res = new JSObject();
+            res.put("sent", false);
+            res.put("reason", "permission_denied");
+            call.resolve(res);
+            return;
+        }
+        String title = call.getString("title", null);
+        String body = call.getString("body", null);
+        boolean sent = DailyReminderScheduler.showWorkoutNotification(getContext(), true, title, body);
+        JSObject res = new JSObject();
+        res.put("sent", sent);
+        if (!sent) {
+            res.put("reason", "notification_error");
+        }
+        call.resolve(res);
+    }
+
+    @PluginMethod
     public void consumePendingRoute(PluginCall call) {
         String path;
         synchronized (ROUTE_LOCK) {
@@ -158,6 +204,22 @@ public class DailyReminderPlugin extends Plugin {
         obj.put("minute", prefs.minute);
         obj.put("configured", prefs.configured);
         obj.put("nextTriggerAtMs", DailyReminderScheduler.getNextTriggerAtMs(getContext()));
+        obj.put("hasNotificationPermission", DailyReminderScheduler.hasNotificationPermission(getContext()));
+        obj.put("canScheduleExactAlarms", DailyReminderScheduler.canScheduleExactAlarms(getContext()));
+        obj.put("batteryUnrestricted", DailyReminderScheduler.isIgnoringBatteryOptimizations(getContext()));
+        obj.put("supportsWorkout", true);
+        return obj;
+    }
+
+    private JSObject buildWorkoutStatusObject() {
+        DailyReminderScheduler.WorkoutPrefs prefs = DailyReminderScheduler.readWorkoutPrefs(getContext());
+        JSObject obj = new JSObject();
+        obj.put("enabled", prefs.enabled);
+        obj.put("hour", prefs.hour);
+        obj.put("minute", prefs.minute);
+        obj.put("tone", prefs.tone);
+        obj.put("configured", prefs.configured);
+        obj.put("nextTriggerAtMs", DailyReminderScheduler.getNextWorkoutTriggerAtMs(getContext()));
         obj.put("hasNotificationPermission", DailyReminderScheduler.hasNotificationPermission(getContext()));
         obj.put("canScheduleExactAlarms", DailyReminderScheduler.canScheduleExactAlarms(getContext()));
         obj.put("batteryUnrestricted", DailyReminderScheduler.isIgnoringBatteryOptimizations(getContext()));

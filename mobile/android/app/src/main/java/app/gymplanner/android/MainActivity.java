@@ -25,8 +25,13 @@ public class MainActivity extends BridgeActivity {
         if (intent == null) return;
         String openPath = intent.getStringExtra(DailyReminderScheduler.EXTRA_OPEN_PATH);
         if (openPath != null && !openPath.isEmpty()) {
+            int notifId = intent.getIntExtra(
+                DailyReminderScheduler.EXTRA_NOTIF_ID,
+                DailyReminderScheduler.NOTIF_DAILY_ID
+            );
             intent.removeExtra(DailyReminderScheduler.EXTRA_OPEN_PATH);
-            DailyReminderScheduler.cancelNotification(this);
+            intent.removeExtra(DailyReminderScheduler.EXTRA_NOTIF_ID);
+            DailyReminderScheduler.cancelNotificationById(this, notifId);
             DailyReminderPlugin.dispatchOpenRoute(openPath);
         }
     }

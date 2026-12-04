@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { cacheLife } from "next/cache";
+import { cacheLife, io } from "next/cache";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { logout } from "@/app/actions";
@@ -10,8 +10,9 @@ import { NotificationsCard } from "@/components/NotificationsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ProfileForm } from "@/components/ProfileForm";
 import { Button, Card, PageHeader } from "@/components/ui";
-import { requireUser } from "@/lib/auth";
-import { listApiTokens } from "@/lib/data";
+import { requireUser, type CurrentUser } from "@/lib/auth";
+import { getUpcomingPlanSlots, listApiTokens } from "@/lib/data";
+import { todayISO } from "@/lib/dates";
 import { getVapidPublicKey } from "@/lib/push";
 
 export const metadata: Metadata = { title: "Perfil" };
@@ -31,6 +32,29 @@ async function getRequestBaseUrl() {
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   return `${proto}://${host}`.replace(/\/$/, "");
+}
+
+async function NotificationsSection({ user }: { user: CurrentUser }) {
+  await io();
+  const today = todayISO(new Date(), user.reminderTimeZone);
+  const upcomingSlots = await getUpcomingPlanSlots(user.id, today, 14);
+  return (
+    <Card className="p-4">
+      <h2 className="mb-3 font-semibold">Notificaciones</h2>
+      <NotificationsCard
+        userId={user.id}
+        reminderEnabled={user.reminderEnabled}
+        reminderHour={user.reminderHour}
+        reminderTimeZone={user.reminderTimeZone}
+        workoutReminderEnabled={user.workoutReminderEnabled}
+        workoutReminderHour={user.workoutReminderHour}
+        workoutReminderMinute={user.workoutReminderMinute}
+        workoutReminderTone={user.workoutReminderTone}
+        upcomingSlots={upcomingSlots}
+        vapidPublicKey={getVapidPublicKey()}
+      />
+    </Card>
+  );
 }
 
 async function ApiTokensSection({ userId }: { userId: number }) {
@@ -64,15 +88,9 @@ export default async function ProfilePage() {
         ))}
       </ul>
       <NativeRestTimerCard />
-      <Card className="p-4">
-        <h2 className="mb-3 font-semibold">Notificaciones</h2>
-        <NotificationsCard
-          reminderEnabled={user.reminderEnabled}
-          reminderHour={user.reminderHour}
-          reminderTimeZone={user.reminderTimeZone}
-          vapidPublicKey={getVapidPublicKey()}
-        />
-      </Card>
+      <Suspense fallback={<Card className="h-64 animate-pulse bg-card-2 p-4" />}>
+        <NotificationsSection user={user} />
+      </Suspense>
       <Card className="p-4">
         <h2 className="mb-3 font-semibold">Perfil</h2>
         <ProfileForm

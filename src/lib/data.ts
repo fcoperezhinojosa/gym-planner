@@ -6,6 +6,7 @@ import { cacheTags } from "./cache-tags";
 import { resolveDay, type DaySlot, type DayKind } from "./schedule";
 import { range } from "./dates";
 import type { EnergyDay } from "./energy";
+import { resolveUpcomingPlanSlots, type UpcomingPlanSlot } from "./workout-motivation";
 
 export type ExerciseLite = {
   id: string;
@@ -265,6 +266,28 @@ export async function getOverrides(userId: number, from: string, to: string) {
     .from(s.calendarOverrides)
     .where(and(eq(s.calendarOverrides.userId, userId), gte(s.calendarOverrides.date, from), lte(s.calendarOverrides.date, to)));
   return rows.map((r) => ({ ...r, kind: r.kind as DayKind }));
+}
+
+/** Resuelve los próximos `days` días del plan del usuario para vistas previas y sincronización de avisos. */
+export async function getUpcomingPlanSlots(
+  userId: number,
+  fromDate: string,
+  days = 14,
+): Promise<UpcomingPlanSlot[]> {
+  const dates = range(fromDate, days);
+  const toDate = dates[dates.length - 1] ?? fromDate;
+  const [plan, overrides, routines] = await Promise.all([
+    getActivePlan(userId),
+    getOverrides(userId, fromDate, toDate),
+    listRoutineOptions(userId),
+  ]);
+  return resolveUpcomingPlanSlots({
+    dates,
+    plan,
+    days: plan?.days ?? [],
+    overrides,
+    routines,
+  });
 }
 
 export type CalendarDay = {

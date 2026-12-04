@@ -1,13 +1,37 @@
 import { Suspense } from "react";
+import { io } from "next/cache";
 import { Nav } from "@/components/Nav";
 import { NativeDailyReminderAutoSync, NativeDailyReminderBridge } from "@/components/NativeDailyReminderBridge";
 import { SessionBootOverlay } from "@/components/SessionBootOverlay";
 import { getCurrentUser } from "@/lib/auth";
+import { getUpcomingPlanSlots } from "@/lib/data";
+import { todayISO } from "@/lib/dates";
 
 async function NativeDailyReminderSyncServer() {
   const user = await getCurrentUser();
   if (!user) return null;
-  return <NativeDailyReminderAutoSync enabled={user.reminderEnabled} hour={user.reminderHour} />;
+
+  let upcomingSlots;
+  if (user.workoutReminderEnabled) {
+    await io();
+    const today = todayISO(new Date(), user.reminderTimeZone);
+    upcomingSlots = await getUpcomingPlanSlots(user.id, today, 14);
+  }
+
+  return (
+    <NativeDailyReminderAutoSync
+      enabled={user.reminderEnabled}
+      hour={user.reminderHour}
+      workout={{
+        userId: user.id,
+        enabled: user.workoutReminderEnabled,
+        hour: user.workoutReminderHour,
+        minute: user.workoutReminderMinute,
+        tone: user.workoutReminderTone,
+        upcomingSlots,
+      }}
+    />
+  );
 }
 
 export default function AppLayout({ children }: LayoutProps<"/">) {

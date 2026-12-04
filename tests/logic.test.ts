@@ -19,8 +19,22 @@ import {
   buildReminderPayload,
   isValidTimeZone,
   localHourAndDate,
+  localTimeAndDate,
   shouldSendDailyReminder,
+  shouldSendWorkoutReminder,
 } from "../src/lib/reminders";
+import {
+  WORKOUT_MOTIVATION_MESSAGES,
+  WORKOUT_TIME_OPTIONS,
+  buildUpcomingWorkoutReminders,
+  createSeededRng,
+  formatWorkoutMotivationPayload,
+  getWorkoutMessagePool,
+  isValidWorkoutTone,
+  normalizeWorkoutMinute,
+  pickWorkoutMotivationMessage,
+  timeSlotForHour,
+} from "../src/lib/workout-motivation";
 import { BOOT_STEPS, LOADER_VARIANT_COUNT, WELCOME_MESSAGES, pickBootConfig, resolveBootConfig } from "../src/lib/boot-loader";
 import {
   EMPTY_REST_ROTATION,
@@ -32,7 +46,11 @@ import {
 } from "../src/lib/rest-motivation";
 import { calendarCellEmojis, doneDayEmojis, doneDayTitle } from "../src/lib/week";
 import { reconcileRestWithNative, type NativeRestState } from "../src/lib/native-rest-timer";
-import { formatNextReminderLabel, shouldAutoSyncNativeReminder } from "../src/lib/native-daily-reminder";
+import {
+  formatNextReminderLabel,
+  shouldAutoSyncNativeReminder,
+  shouldAutoSyncNativeWorkoutReminder,
+} from "../src/lib/native-daily-reminder";
 import type { CalendarDay } from "../src/lib/data";
 
 describe("propagate", () => {
@@ -640,5 +658,195 @@ describe("recordatorio diario nativo Android", () => {
     expect(formatNextReminderLabel(tomorrow21, baseNow)).toBe("Mañana a las 21:00");
     expect(formatNextReminderLabel(later, baseNow)).toBe("05/12 a las 20:30");
     expect(formatNextReminderLabel(0, baseNow)).toBeNull();
+  });
+
+  it("decide cuándo sincronizar el aviso motivador de rutina hacia Android", () => {
+    expect(
+      shouldAutoSyncNativeWorkoutReminder(
+        { configured: false, enabled: false, hour: 8, minute: 0, tone: "auto" },
+        { enabled: false, hour: 8, minute: 0, tone: "auto" },
+      ),
+    ).toBe(true);
+    expect(
+      shouldAutoSyncNativeWorkoutReminder(
+        { configured: true, enabled: true, hour: 7, minute: 30, tone: "funny" },
+        { enabled: true, hour: 7, minute: 30, tone: "funny" },
+      ),
+    ).toBe(false);
+    expect(
+      shouldAutoSyncNativeWorkoutReminder(
+        { configured: true, enabled: true, hour: 7, minute: 30, tone: "funny" },
+        { enabled: true, hour: 18, minute: 30, tone: "funny" },
+      ),
+    ).toBe(true);
+    expect(
+      shouldAutoSyncNativeWorkoutReminder(
+        { configured: true, enabled: true, hour: 7, minute: 30, tone: "funny" },
+        { enabled: true, hour: 7, minute: 30, tone: "tough" },
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("aviso motivador de inicio de rutina", () => {
+  it("clasifica las franjas horarias y valida tonos/minutos", () => {
+    expect(timeSlotForHour(5)).toBe("morning");
+    expect(timeSlotForHour(7)).toBe("morning");
+    expect(timeSlotForHour(11)).toBe("morning");
+    expect(timeSlotForHour(12)).toBe("midday");
+    expect(timeSlotForHour(15)).toBe("midday");
+    expect(timeSlotForHour(16)).toBe("afternoon");
+    expect(timeSlotForHour(19)).toBe("afternoon");
+    expect(timeSlotForHour(20)).toBe("afternoon");
+    expect(timeSlotForHour(21)).toBe("night");
+    expect(timeSlotForHour(1)).toBe("night");
+
+    expect(isValidWorkoutTone("auto")).toBe(true);
+    expect(isValidWorkoutTone("funny")).toBe(true);
+    expect(isValidWorkoutTone("hype")).toBe(true);
+    expect(isValidWorkoutTone("tough")).toBe(true);
+    expect(isValidWorkoutTone("other")).toBe(false);
+
+    expect(normalizeWorkoutMinute(0)).toBe(0);
+    expect(normalizeWorkoutMinute(29)).toBe(0);
+    expect(normalizeWorkoutMinute(30)).toBe(30);
+    expect(normalizeWorkoutMinute(45)).toBe(30);
+    expect(WORKOUT_TIME_OPTIONS[0].value).toBe("05:00");
+    expect(WORKOUT_TIME_OPTIONS[WORKOUT_TIME_OPTIONS.length - 1].value).toBe("23:30");
+  });
+
+  it("tiene mensajes válidos para cada franja y estilo sin placeholders sin sustituir", () => {
+    const slots = ["morning", "midday", "afternoon", "night"] as const;
+    const styles = ["funny", "hype", "tough"] as const;
+    expect(WORKOUT_MOTIVATION_MESSAGES.length).toBeGreaterThanOrEqual(40);
+
+    for (const slot of slots) {
+      for (const style of styles) {
+        const pool = getWorkoutMessagePool(slot, style);
+        expect(pool.length).toBeGreaterThanOrEqual(3);
+        for (const { template } of pool) {
+          expect(template.title.length).toBeGreaterThan(0);
+          expect(template.titleWithPlan).toContain("{plan}");
+          expect(template.body.length).toBeGreaterThan(0);
+
+          const withPlan = formatWorkoutMotivationPayload(template, { planName: "Empuje" });
+          expect(withPlan.title).toContain("Empuje");
+          expect(withPlan.title).not.toContain("{plan}");
+          expect(withPlan.body).not.toContain("{plan}");
+          expect(withPlan.url).toBe("/");
+
+          const withoutPlan = formatWorkoutMotivationPayload(template, { planName: null });
+          expect(withoutPlan.title).not.toContain("{plan}");
+          expect(withoutPlan.body).not.toContain("{plan}");
+        }
+      }
+    }
+  });
+
+  it("evita repetir el último mensaje y adapta el payload al tono y rutina", () => {
+    const morningFunnyPool = getWorkoutMessagePool("morning", "funny");
+    const forbidden = morningFunnyPool[0].index;
+
+    for (let i = 0; i < 30; i += 1) {
+      const picked = pickWorkoutMotivationMessage({
+        hour: 7,
+        tone: "funny",
+        planName: "Pierna",
+        lastMsgIdx: forbidden,
+      });
+      expect(picked.slot).toBe("morning");
+      expect(picked.style).toBe("funny");
+      expect(picked.index).not.toBe(forbidden);
+      expect(picked.payload.title).toContain("Pierna");
+      expect(picked.payload.url).toBe("/");
+      expect(picked.payload.tag).toBe("workout-reminder");
+    }
+
+    const testPicked = pickWorkoutMotivationMessage({
+      hour: 18,
+      tone: "funny",
+      planName: "Espalda",
+      isTest: true,
+    });
+    expect(testPicked.slot).toBe("afternoon");
+    expect(testPicked.payload.title).toContain("(prueba)");
+    expect(testPicked.payload.tag).toBe("workout-reminder-test");
+  });
+
+  it("evalúa franjas de 30 min (absorbiendo jitter), días de descanso y entrenos ya iniciados", () => {
+    // 2026-11-21 06:42 UTC = 07:42 en Europe/Madrid (UTC+1)
+    const at0742Madrid = new Date("2026-11-21T06:42:00Z");
+    expect(localTimeAndDate(at0742Madrid, "Europe/Madrid")).toEqual({
+      date: "2026-11-21",
+      hour: 7,
+      minute: 42,
+    });
+
+    const base = {
+      now: at0742Madrid,
+      enabled: true,
+      hour: 7,
+      minute: 30,
+      timeZone: "Europe/Madrid",
+      lastSentDate: null,
+      plannedKind: "workout" as const,
+      plannedSource: "plan" as const,
+      alreadyStartedOrDoneToday: false,
+    };
+
+    // Dentro de la ventana 07:30–07:59 (absorbe hasta 15 min de jitter de Hobby)
+    expect(shouldSendWorkoutReminder(base)).toEqual({ shouldSend: true, today: "2026-11-21" });
+    // Si configuró 07:00, a las 07:42 ya no toca
+    expect(shouldSendWorkoutReminder({ ...base, minute: 0 }).shouldSend).toBe(false);
+    // Si desactivó, ya se envió o ya empezó hoy -> no molesta
+    expect(shouldSendWorkoutReminder({ ...base, enabled: false }).reason).toBe("disabled");
+    expect(shouldSendWorkoutReminder({ ...base, lastSentDate: "2026-11-21" }).reason).toBe("already_sent");
+    expect(shouldSendWorkoutReminder({ ...base, alreadyStartedOrDoneToday: true }).reason).toBe("already_started");
+    // En día de descanso del plan o de excepción -> no molesta
+    expect(shouldSendWorkoutReminder({ ...base, plannedKind: "rest", plannedSource: "plan" }).reason).toBe("rest_day");
+    expect(shouldSendWorkoutReminder({ ...base, plannedKind: "rest", plannedSource: "override" }).reason).toBe("rest_day");
+    // Sin plan activo todavía -> sí avisa para motivar
+    expect(shouldSendWorkoutReminder({ ...base, plannedKind: "rest", plannedSource: "none" }).shouldSend).toBe(true);
+    // En día de actividad planificada (p. ej. pádel) -> sí avisa
+    expect(shouldSendWorkoutReminder({ ...base, plannedKind: "activity", plannedSource: "plan" }).shouldSend).toBe(true);
+  });
+
+  it("precalcula los próximos días saltando descansos y rotando mensajes sin repetir", () => {
+    const plan = { startDate: "2026-11-02", cycleWeeks: 1 };
+    const days = [
+      { weekIndex: 0, weekday: 1, kind: "workout" as const, routineId: 1, activityType: null, extraActivities: [], label: null },
+      { weekIndex: 0, weekday: 2, kind: "rest" as const, routineId: null, activityType: null, extraActivities: [], label: null },
+      { weekIndex: 0, weekday: 3, kind: "activity" as const, routineId: null, activityType: "padel", extraActivities: [], label: null },
+      { weekIndex: 0, weekday: 4, kind: "workout" as const, routineId: 2, activityType: null, extraActivities: [], label: null },
+    ];
+    const routines = [
+      { id: 1, name: "Empuje" },
+      { id: 2, name: "Pierna" },
+    ];
+    const upcoming = buildUpcomingWorkoutReminders({
+      dates: ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"],
+      plan,
+      days,
+      overrides: [],
+      routines,
+      hour: 18,
+      tone: "funny",
+      rng: createSeededRng("test-seed"),
+    });
+
+    expect(upcoming["2026-11-02"].skip).toBe(false);
+    if (!upcoming["2026-11-02"].skip) {
+      expect(upcoming["2026-11-02"].title).toContain("Empuje");
+    }
+    expect(upcoming["2026-11-03"]).toEqual({ skip: true });
+    expect(upcoming["2026-11-04"].skip).toBe(false);
+    if (!upcoming["2026-11-04"].skip) {
+      expect(upcoming["2026-11-04"].title).toContain("Pádel");
+    }
+    expect(upcoming["2026-11-05"].skip).toBe(false);
+    if (!upcoming["2026-11-05"].skip && !upcoming["2026-11-04"].skip) {
+      expect(upcoming["2026-11-05"].title).toContain("Pierna");
+      expect(upcoming["2026-11-05"].body).not.toBe(upcoming["2026-11-04"].body);
+    }
   });
 });

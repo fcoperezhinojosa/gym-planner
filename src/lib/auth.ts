@@ -21,6 +21,10 @@ export type CurrentUser = {
   reminderEnabled: boolean;
   reminderHour: number;
   reminderTimeZone: string;
+  workoutReminderEnabled: boolean;
+  workoutReminderHour: number;
+  workoutReminderMinute: number;
+  workoutReminderTone: string;
 };
 
 async function getSessionUserId(): Promise<number | null> {
@@ -49,6 +53,10 @@ async function getUserById(uid: number): Promise<CurrentUser | null> {
       reminderEnabled: schema.users.reminderEnabled,
       reminderHour: schema.users.reminderHour,
       reminderTimeZone: schema.users.reminderTimeZone,
+      workoutReminderEnabled: schema.users.workoutReminderEnabled,
+      workoutReminderHour: schema.users.workoutReminderHour,
+      workoutReminderMinute: schema.users.workoutReminderMinute,
+      workoutReminderTone: schema.users.workoutReminderTone,
     })
     .from(schema.users)
     .where(eq(schema.users.id, uid));

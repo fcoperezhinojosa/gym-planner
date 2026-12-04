@@ -56,6 +56,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="app.gymplanner.android.DAILY_REMINDER_FIRED" />
+                <action android:name="app.gymplanner.android.WORKOUT_REMINDER_FIRED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />

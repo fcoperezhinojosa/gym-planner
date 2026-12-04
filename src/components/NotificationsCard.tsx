@@ -1,23 +1,41 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useState } from "react";
-import { updateReminderSettings } from "@/app/actions";
+import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
+import { updateReminderSettings, updateWorkoutReminderSettings } from "@/app/actions";
 import {
   configureNativeDailyReminder,
+  configureNativeWorkoutReminder,
   formatNextReminderLabel,
   getNativeDailyReminderStatus,
+  getNativeWorkoutReminderStatus,
   isCapacitorNativeApp,
   isNativeDailyReminderAvailable,
   requestNativeDailyReminderPermission,
   sendNativeDailyReminderTest,
+  sendNativeWorkoutReminderTest,
   type NativeDailyReminderStatus,
+  type NativeWorkoutReminderStatus,
 } from "@/lib/native-daily-reminder";
+import {
+  WORKOUT_REMINDER_TONES,
+  WORKOUT_TIME_OPTIONS,
+  WORKOUT_TIME_SLOT_META,
+  buildUpcomingWorkoutDaysFromSlots,
+  createSeededRng,
+  formatWorkoutMotivationPayload,
+  getWorkoutMessagePool,
+  isValidWorkoutTone,
+  normalizeWorkoutMinute,
+  timeSlotForHour,
+  type UpcomingPlanSlot,
+  type WorkoutReminderTone,
+} from "@/lib/workout-motivation";
 import { toast } from "./Toast";
 import { Button, cx, input, label } from "./ui";
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ?? "";
 
-const HOURS = Array.from({ length: 16 }, (_, i) => i + 8); // 08:00 a 23:00
+const DAILY_HOURS = Array.from({ length: 16 }, (_, i) => i + 8); // 08:00 a 23:00
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -31,6 +49,25 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function formatTimeValue(hour: number, minute: number): string {
+  const h = Math.max(5, Math.min(23, hour));
+  const m = normalizeWorkoutMinute(minute);
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function parseTimeValue(value: string, fallbackHour: number, fallbackMinute: number): {
+  hour: number;
+  minute: 0 | 30;
+} {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (!match) {
+    return { hour: fallbackHour, minute: normalizeWorkoutMinute(fallbackMinute) };
+  }
+  const hour = Math.max(0, Math.min(23, Number(match[1])));
+  const minute = normalizeWorkoutMinute(Number(match[2]));
+  return { hour, minute };
+}
+
 type PushStatus =
   | "checking"
   | "native-ready"
@@ -42,35 +79,118 @@ type PushStatus =
   | "subscribed";
 
 export function NotificationsCard({
+  userId,
   reminderEnabled,
   reminderHour,
   reminderTimeZone,
+  workoutReminderEnabled,
+  workoutReminderHour,
+  workoutReminderMinute,
+  workoutReminderTone,
+  upcomingSlots = [],
   vapidPublicKey,
 }: {
+  userId: number;
   reminderEnabled: boolean;
   reminderHour: number;
   reminderTimeZone: string;
+  workoutReminderEnabled: boolean;
+  workoutReminderHour: number;
+  workoutReminderMinute: number;
+  workoutReminderTone: string;
+  upcomingSlots?: UpcomingPlanSlot[];
   vapidPublicKey?: string;
 }) {
   const effectiveVapidKey = (vapidPublicKey ?? VAPID_PUBLIC_KEY).trim().replace(/^['"]|['"]$/g, "");
+  const initialTone: WorkoutReminderTone = isValidWorkoutTone(workoutReminderTone)
+    ? workoutReminderTone
+    : "auto";
+
   const [status, setStatus] = useState<PushStatus>("checking");
   const [nativeStatus, setNativeStatus] = useState<NativeDailyReminderStatus | null>(null);
+  const [nativeWorkoutStatus, setNativeWorkoutStatus] =
+    useState<NativeWorkoutReminderStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const [testing, setTesting] = useState(false);
+  const [testingDaily, setTestingDaily] = useState(false);
+  const [testingWorkout, setTestingWorkout] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
   const [detectedTz, setDetectedTz] = useState(reminderTimeZone);
 
-  const [state, action, pending] = useActionState(updateReminderSettings, undefined);
+  // Estado interactivo del aviso de entreno para previsualizar los mensajes en directo.
+  const [workoutEnabled, setWorkoutEnabled] = useState(workoutReminderEnabled);
+  const [selectedWorkoutTime, setSelectedWorkoutTime] = useState(() =>
+    formatTimeValue(workoutReminderHour, workoutReminderMinute),
+  );
+  const [selectedWorkoutTone, setSelectedWorkoutTone] = useState<WorkoutReminderTone>(initialTone);
+  const [previewOffset, setPreviewOffset] = useState(0);
+  const [lastTestMsgIdx, setLastTestMsgIdx] = useState<number | null>(null);
+
+  const [dailyState, dailyAction, dailyPending] = useActionState(updateReminderSettings, undefined);
+  const [workoutState, workoutAction, workoutPending] = useActionState(
+    updateWorkoutReminderSettings,
+    undefined,
+  );
+
+  const { hour: previewHour, minute: previewMinute } = useMemo(
+    () => parseTimeValue(selectedWorkoutTime, workoutReminderHour, workoutReminderMinute),
+    [selectedWorkoutTime, workoutReminderHour, workoutReminderMinute],
+  );
+  const previewSlot = timeSlotForHour(previewHour);
+  const previewSlotMeta = WORKOUT_TIME_SLOT_META[previewSlot];
+
+  const samplePlanName = useMemo(() => {
+    const nextPlanned = upcomingSlots.find((slot) => !slot.skip && slot.planName);
+    return nextPlanned?.planName ?? null;
+  }, [upcomingSlots]);
+
+  const previewPool = useMemo(
+    () => getWorkoutMessagePool(previewSlot, selectedWorkoutTone),
+    [previewSlot, selectedWorkoutTone],
+  );
+
+  const activePreviewEntry = previewPool[previewOffset % Math.max(previewPool.length, 1)] ?? previewPool[0];
+  const activePreviewPayload = useMemo(
+    () =>
+      activePreviewEntry
+        ? formatWorkoutMotivationPayload(activePreviewEntry.template, {
+            planName: samplePlanName,
+          })
+        : null,
+    [activePreviewEntry, samplePlanName],
+  );
+
+  const buildUpcomingDays = useCallback(
+    (hour: number, tone: WorkoutReminderTone) => {
+      if (upcomingSlots.length === 0) return undefined;
+      return buildUpcomingWorkoutDaysFromSlots({
+        slots: upcomingSlots,
+        hour,
+        tone,
+        rng: createSeededRng(`${userId}|${upcomingSlots[0]?.date ?? ""}|${hour}|${tone}`),
+      });
+    },
+    [upcomingSlots, userId],
+  );
 
   const refreshNativeStatus = useCallback(async () => {
     const next = await getNativeDailyReminderStatus();
-    if (next) setNativeStatus(next);
+    if (next) {
+      setNativeStatus(next);
+      if (next.supportsWorkout) {
+        const nextWorkout = await getNativeWorkoutReminderStatus();
+        if (nextWorkout) setNativeWorkoutStatus(nextWorkout);
+      }
+    }
     return next;
   }, []);
 
   useEffect(() => {
-    if (state?.ok) toast("Preferencias de recordatorio guardadas");
-  }, [state]);
+    if (dailyState?.ok) toast("Recordatorio de cierre guardado");
+  }, [dailyState]);
+
+  useEffect(() => {
+    if (workoutState?.ok) toast("Aviso motivador de entreno guardado");
+  }, [workoutState]);
 
   useEffect(() => {
     let active = true;
@@ -96,6 +216,33 @@ export function NotificationsCard({
               minute: 0,
             });
             if (active && synced) setNativeStatus(synced);
+          }
+
+          if (current.supportsWorkout) {
+            const currentWorkout = await getNativeWorkoutReminderStatus();
+            if (!active) return;
+            if (currentWorkout) {
+              setNativeWorkoutStatus(currentWorkout);
+              const targetMin = normalizeWorkoutMinute(workoutReminderMinute);
+              if (
+                !currentWorkout.configured ||
+                currentWorkout.enabled !== workoutReminderEnabled ||
+                currentWorkout.hour !== workoutReminderHour ||
+                currentWorkout.minute !== targetMin ||
+                currentWorkout.tone !== initialTone
+              ) {
+                const syncedWorkout = await configureNativeWorkoutReminder({
+                  enabled: workoutReminderEnabled,
+                  hour: workoutReminderHour,
+                  minute: targetMin,
+                  tone: initialTone,
+                  upcomingDays: workoutReminderEnabled
+                    ? buildUpcomingDays(workoutReminderHour, initialTone)
+                    : undefined,
+                });
+                if (active && syncedWorkout) setNativeWorkoutStatus(syncedWorkout);
+              }
+            }
           }
         }
         return;
@@ -139,7 +286,17 @@ export function NotificationsCard({
     return () => {
       active = false;
     };
-  }, [reminderEnabled, reminderHour, reminderTimeZone, effectiveVapidKey]);
+  }, [
+    reminderEnabled,
+    reminderHour,
+    reminderTimeZone,
+    workoutReminderEnabled,
+    workoutReminderHour,
+    workoutReminderMinute,
+    initialTone,
+    effectiveVapidKey,
+    buildUpcomingDays,
+  ]);
 
   useEffect(() => {
     if (status !== "native-ready") return;
@@ -169,6 +326,18 @@ export function NotificationsCard({
             minute: 0,
           });
           if (configured) setNativeStatus(configured);
+          if (next.supportsWorkout) {
+            const configuredWorkout = await configureNativeWorkoutReminder({
+              enabled: workoutReminderEnabled,
+              hour: previewHour,
+              minute: previewMinute,
+              tone: selectedWorkoutTone,
+              upcomingDays: workoutReminderEnabled
+                ? buildUpcomingDays(previewHour, selectedWorkoutTone)
+                : undefined,
+            });
+            if (configuredWorkout) setNativeWorkoutStatus(configuredWorkout);
+          }
           toast("Notificaciones activadas en Android");
         }
       }
@@ -179,7 +348,7 @@ export function NotificationsCard({
     }
   }
 
-  function handleSaveAction(formData: FormData) {
+  function handleSaveDailyAction(formData: FormData) {
     if (status === "native-ready") {
       const nextEnabled = formData.get("reminderEnabled") === "on";
       const parsedHour = Number(formData.get("reminderHour"));
@@ -191,11 +360,31 @@ export function NotificationsCard({
         if (updated) setNativeStatus(updated);
       });
     }
-    action(formData);
+    dailyAction(formData);
   }
 
-  async function sendNativeTest() {
-    setTesting(true);
+  function handleSaveWorkoutAction(formData: FormData) {
+    if (status === "native-ready" && nativeStatus?.supportsWorkout) {
+      const nextEnabled = formData.get("workoutReminderEnabled") === "on";
+      const rawTime = String(formData.get("workoutReminderTime") ?? selectedWorkoutTime);
+      const { hour, minute } = parseTimeValue(rawTime, workoutReminderHour, workoutReminderMinute);
+      const rawTone = String(formData.get("workoutReminderTone") ?? selectedWorkoutTone);
+      const tone: WorkoutReminderTone = isValidWorkoutTone(rawTone) ? rawTone : "auto";
+      void configureNativeWorkoutReminder({
+        enabled: nextEnabled,
+        hour,
+        minute,
+        tone,
+        upcomingDays: nextEnabled ? buildUpcomingDays(hour, tone) : undefined,
+      }).then((updated) => {
+        if (updated) setNativeWorkoutStatus(updated);
+      });
+    }
+    workoutAction(formData);
+  }
+
+  async function sendNativeDailyTest() {
+    setTestingDaily(true);
     setPushError(null);
     try {
       const res = await sendNativeDailyReminderTest();
@@ -207,11 +396,37 @@ export function NotificationsCard({
         }
         return;
       }
-      toast("Notificación de prueba enviada · tócala para abrir Cierre del día");
+      toast("Prueba enviada · tócala para abrir Cierre del día");
     } catch {
       setPushError("Error enviando la notificación de prueba");
     } finally {
-      setTesting(false);
+      setTestingDaily(false);
+    }
+  }
+
+  async function sendNativeWorkoutTest() {
+    setTestingWorkout(true);
+    setPushError(null);
+    try {
+      const res = await sendNativeWorkoutReminderTest(
+        activePreviewPayload
+          ? { title: activePreviewPayload.title, body: activePreviewPayload.body }
+          : undefined,
+      );
+      if (!res?.sent) {
+        if (res?.reason === "permission_denied") {
+          setPushError("Activa primero el permiso de notificaciones en Android.");
+        } else {
+          setPushError("No se pudo mostrar la notificación de prueba.");
+        }
+        return;
+      }
+      setPreviewOffset((n) => n + 1);
+      toast("Prueba motivadora enviada · tócala para abrir Hoy");
+    } catch {
+      setPushError("Error enviando la notificación de prueba");
+    } finally {
+      setTestingWorkout(false);
     }
   }
 
@@ -286,32 +501,80 @@ export function NotificationsCard({
     }
   }
 
-  async function sendTest() {
-    setTesting(true);
+  async function sendWebDailyTest() {
+    setTestingDaily(true);
     setPushError(null);
     try {
-      const res = await fetch("/api/push/test", { method: "POST" });
+      const res = await fetch("/api/push/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "daily" }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "No se pudo enviar la prueba");
-      toast("Notificación de prueba enviada");
+      toast("Notificación de cierre enviada");
     } catch (err) {
       setPushError(err instanceof Error ? err.message : "Error enviando la prueba");
     } finally {
-      setTesting(false);
+      setTestingDaily(false);
     }
   }
 
-  const nextNativeLabel =
+  async function sendWebWorkoutTest() {
+    setTestingWorkout(true);
+    setPushError(null);
+    try {
+      const res = await fetch("/api/push/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "workout",
+          hour: previewHour,
+          tone: selectedWorkoutTone,
+          lastMsgIdx: lastTestMsgIdx,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "No se pudo enviar la prueba");
+      if (typeof data.msgIdx === "number") setLastTestMsgIdx(data.msgIdx);
+      toast("Aviso motivador de prueba enviado");
+    } catch (err) {
+      setPushError(err instanceof Error ? err.message : "Error enviando la prueba");
+    } finally {
+      setTestingWorkout(false);
+    }
+  }
+
+  const nextDailyNativeLabel =
     status === "native-ready" && nativeStatus?.enabled
       ? formatNextReminderLabel(nativeStatus.nextTriggerAtMs)
       : null;
 
+  const nextWorkoutNativeLabel =
+    status === "native-ready" && nativeStatus?.supportsWorkout && nativeWorkoutStatus?.enabled
+      ? formatNextReminderLabel(nativeWorkoutStatus.nextTriggerAtMs)
+      : null;
+
+  const canTestDaily =
+    status === "subscribed" ||
+    (status === "native-ready" && Boolean(nativeStatus?.hasNotificationPermission));
+
+  const canTestWorkout =
+    status === "subscribed" ||
+    (status === "native-ready" &&
+      Boolean(nativeStatus?.hasNotificationPermission) &&
+      Boolean(nativeStatus?.supportsWorkout));
+
+  const previewPosition =
+    previewPool.length > 0 ? (previewOffset % previewPool.length) + 1 : 1;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Estado del dispositivo y permisos */}
       <div className="space-y-2">
         <p className="text-sm text-muted">
-          Recibe un aviso diario por la tarde-noche para apuntar cuánto has caminado, actividades adicionales y tus kcal.
-          Al tocarlo se abrirá <strong className="text-fg">Cierre del día</strong> para registrarlo en segundos.
+          Activa los avisos en este dispositivo para recibir un empujón motivador antes de entrenar y el recordatorio
+          nocturno de cierre del día.
         </p>
 
         {status === "native-ready" && nativeStatus && (
@@ -319,7 +582,7 @@ export function NotificationsCard({
             {!nativeStatus.hasNotificationPermission ? (
               <div className="space-y-2">
                 <p className="rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-fg">
-                  Activa el permiso de notificaciones en Android para recibir el recordatorio diario.
+                  Activa el permiso de notificaciones en Android para recibir tus avisos diarios.
                 </p>
                 <Button type="button" onClick={() => void enableNativeNotifications()} disabled={busy}>
                   {busy ? "Activando…" : "Activar notificaciones en Android"}
@@ -327,30 +590,16 @@ export function NotificationsCard({
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                {nativeStatus.enabled ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-good/15 px-3 py-1 text-xs font-semibold text-good">
-                    <span className="h-2 w-2 rounded-full bg-good" />
-                    Activas en Android
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-card-2 px-3 py-1 text-xs font-semibold text-muted">
-                    Recordatorio pausado
-                  </span>
-                )}
-                <Button type="button" variant="secondary" size="sm" onClick={() => void sendNativeTest()} disabled={testing || busy}>
-                  {testing ? "Enviando…" : "Probar aviso"}
-                </Button>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-good/15 px-3 py-1 text-xs font-semibold text-good">
+                  <span className="h-2 w-2 rounded-full bg-good" />
+                  Activas en Android
+                </span>
               </div>
-            )}
-            {nextNativeLabel && nativeStatus.hasNotificationPermission && (
-              <p className="text-xs text-muted">
-                Próximo aviso: <strong className="text-fg">{nextNativeLabel}</strong>
-              </p>
             )}
             {nativeStatus.hasNotificationPermission && !nativeStatus.batteryUnrestricted && (
               <p className="rounded-xl border border-line bg-card-2 px-3 py-2 text-xs text-muted">
                 Consejo (OnePlus / Android): activa <strong className="text-fg">Batería sin restricciones</strong> en la
-                tarjeta superior para que Android no retrase el aviso nocturno.
+                tarjeta superior para que Android no retrase tus avisos.
               </p>
             )}
           </div>
@@ -358,8 +607,8 @@ export function NotificationsCard({
 
         {status === "native-outdated" && (
           <p className="rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-fg">
-            Esta versión de la app Android aún no incluye el recordatorio diario nativo. Instala la última APK (
-            <code>android-latest</code>) para activarlo.
+            Esta versión de la app Android aún no incluye los avisos diarios nativos. Instala la última APK (
+            <code>android-latest</code>) para activarlos.
           </p>
         )}
 
@@ -396,10 +645,13 @@ export function NotificationsCard({
               <span className="h-2 w-2 rounded-full bg-good" />
               Activas en este dispositivo
             </span>
-            <Button type="button" variant="secondary" size="sm" onClick={sendTest} disabled={testing || busy}>
-              {testing ? "Enviando…" : "Probar aviso"}
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={disablePush} disabled={busy || testing}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={disablePush}
+              disabled={busy || testingDaily || testingWorkout}
+            >
               Desactivar aquí
             </Button>
           </div>
@@ -408,15 +660,164 @@ export function NotificationsCard({
         {pushError && <p className="text-sm text-danger">{pushError}</p>}
       </div>
 
+      {/* 1. Aviso motivador para empezar la rutina */}
       <form
-        key={`${reminderEnabled}|${reminderHour}|${reminderTimeZone}`}
-        action={handleSaveAction}
+        key={`workout|${workoutReminderEnabled}|${workoutReminderHour}|${workoutReminderMinute}|${initialTone}`}
+        action={handleSaveWorkoutAction}
         className={cx("space-y-3 border-t border-line pt-4")}
       >
         <input type="hidden" name="reminderTimeZone" value={detectedTz} />
         <label className="flex cursor-pointer items-center justify-between gap-3">
           <span>
-            <span className="block text-sm font-medium">Recordatorio diario</span>
+            <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              Aviso para empezar la rutina
+              <span
+                className={cx(
+                  "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                  workoutEnabled ? "bg-good/15 text-good" : "bg-card-2 text-muted",
+                )}
+              >
+                {workoutEnabled ? "Activo" : "Desactivado"}
+              </span>
+            </span>
+            <span className="mt-0.5 block text-xs text-muted">
+              Un mensaje gracioso y motivador a la hora que entrenas (mañana con sueño, tarde post-curro…). En días de
+              descanso no avisa.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            name="workoutReminderEnabled"
+            checked={workoutEnabled}
+            onChange={(e) => setWorkoutEnabled(e.target.checked)}
+            className="h-5 w-5 shrink-0 accent-accent"
+          />
+        </label>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className={label} htmlFor="workoutReminderTime">
+              Hora a la que empiezas ({detectedTz})
+            </label>
+            <select
+              id="workoutReminderTime"
+              name="workoutReminderTime"
+              value={selectedWorkoutTime}
+              onChange={(e) => {
+                setSelectedWorkoutTime(e.target.value);
+                setPreviewOffset(0);
+              }}
+              className={input}
+            >
+              {WORKOUT_TIME_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className={label} htmlFor="workoutReminderTone">
+              Estilo de mensajes
+            </label>
+            <select
+              id="workoutReminderTone"
+              name="workoutReminderTone"
+              value={selectedWorkoutTone}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (isValidWorkoutTone(v)) {
+                  setSelectedWorkoutTone(v);
+                  setPreviewOffset(0);
+                }
+              }}
+              className={input}
+            >
+              {WORKOUT_REMINDER_TONES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <p className="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent-ink">
+          <span aria-hidden="true">{previewSlotMeta.emoji}</span>
+          <span>{previewSlotMeta.label}</span>
+          <span className="opacity-75">· {previewSlotMeta.hint}</span>
+        </p>
+
+        {/* Vista previa en directo */}
+        {activePreviewPayload && (
+          <div className="rounded-2xl border border-line bg-card-2 p-3.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Vista previa · {selectedWorkoutTime} ({previewPosition}/{previewPool.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewOffset((n) => n + 1)}
+                className="cursor-pointer rounded-lg px-2 py-1 text-xs font-semibold text-accent-text hover:bg-card"
+              >
+                Otro mensaje ↻
+              </button>
+            </div>
+            <p className="text-sm font-semibold text-fg">{activePreviewPayload.title}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted">{activePreviewPayload.body}</p>
+            <p className="mt-2 text-[11px] text-muted">
+              {samplePlanName
+                ? `Ejemplo con tu plan (${samplePlanName}). Al tocarlo abrirá Hoy para empezar al instante.`
+                : "Cuando tengas plan semanal incluirá tu rutina del día. Al tocarlo abrirá Hoy."}
+            </p>
+          </div>
+        )}
+
+        {status === "native-ready" && nativeStatus && !nativeStatus.supportsWorkout && (
+          <p className="rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-fg">
+            Tu APK Android actual solo incluye el aviso de cierre. Actualiza a la última APK (
+            <code>android-latest</code>) para activar también esta alarma nativa.
+          </p>
+        )}
+
+        {nextWorkoutNativeLabel && nativeStatus?.hasNotificationPermission && (
+          <p className="text-xs text-muted">
+            Próximo aviso de entreno: <strong className="text-fg">{nextWorkoutNativeLabel}</strong>
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button disabled={workoutPending}>Guardar aviso de entreno</Button>
+          {canTestWorkout && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                void (status === "native-ready" ? sendNativeWorkoutTest() : sendWebWorkoutTest())
+              }
+              disabled={testingWorkout || busy}
+            >
+              {testingWorkout ? "Enviando…" : "Probar aviso"}
+            </Button>
+          )}
+        </div>
+
+        {workoutState?.error && <p className="text-sm text-danger">{workoutState.error}</p>}
+        {workoutState?.ok && <p className="text-sm text-good">Guardado ✓</p>}
+      </form>
+
+      {/* 2. Recordatorio diario de cierre del día */}
+      <form
+        key={`daily|${reminderEnabled}|${reminderHour}|${reminderTimeZone}`}
+        action={handleSaveDailyAction}
+        className={cx("space-y-3 border-t border-line pt-4")}
+      >
+        <input type="hidden" name="reminderTimeZone" value={detectedTz} />
+        <label className="flex cursor-pointer items-center justify-between gap-3">
+          <span>
+            <span className="block text-sm font-semibold">Cierre del día</span>
             <span className="block text-xs text-muted">
               {status === "native-ready"
                 ? "Te avisa cada día en este móvil para apuntar pasos, actividades extra y kcal"
@@ -427,14 +828,20 @@ export function NotificationsCard({
             type="checkbox"
             name="reminderEnabled"
             defaultChecked={reminderEnabled}
-            className="h-5 w-5 accent-accent"
+            className="h-5 w-5 shrink-0 accent-accent"
           />
         </label>
 
-        <div className="flex items-end gap-3">
-          <div className="flex-1">
+        {nextDailyNativeLabel && nativeStatus?.hasNotificationPermission && (
+          <p className="text-xs text-muted">
+            Próximo aviso de cierre: <strong className="text-fg">{nextDailyNativeLabel}</strong>
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-[160px] flex-1">
             <label className={label} htmlFor="reminderHour">
-              Hora del aviso ({detectedTz})
+              Hora del cierre ({detectedTz})
             </label>
             <select
               id="reminderHour"
@@ -442,18 +849,32 @@ export function NotificationsCard({
               defaultValue={reminderHour}
               className={input}
             >
-              {HOURS.map((h) => (
+              {DAILY_HOURS.map((h) => (
                 <option key={h} value={h}>
                   {String(h).padStart(2, "0")}:00
                 </option>
               ))}
             </select>
           </div>
-          <Button disabled={pending}>Guardar</Button>
+          <Button disabled={dailyPending}>Guardar</Button>
+          {canTestDaily && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-11"
+              onClick={() =>
+                void (status === "native-ready" ? sendNativeDailyTest() : sendWebDailyTest())
+              }
+              disabled={testingDaily || busy}
+            >
+              {testingDaily ? "Enviando…" : "Probar cierre"}
+            </Button>
+          )}
         </div>
 
-        {state?.error && <p className="text-sm text-danger">{state.error}</p>}
-        {state?.ok && <p className="text-sm text-good">Guardado ✓</p>}
+        {dailyState?.error && <p className="text-sm text-danger">{dailyState.error}</p>}
+        {dailyState?.ok && <p className="text-sm text-good">Guardado ✓</p>}
       </form>
     </div>
   );

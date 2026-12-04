@@ -5,8 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * Recibe la alarma diaria del recordatorio de Cierre del día y la reprograma
- * automáticamente tras reinicios del móvil, cambios de hora/zona o actualizaciones de la APK.
+ * Recibe las alarmas diarias nativas (Cierre del día y Aviso motivador de entreno)
+ * y las reprograma automáticamente tras reinicios del móvil, cambios de hora/zona o actualizaciones de la APK.
  */
 public final class DailyReminderReceiver extends BroadcastReceiver {
 
@@ -18,6 +18,8 @@ public final class DailyReminderReceiver extends BroadcastReceiver {
         try {
             if (DailyReminderScheduler.ACTION_DAILY_REMINDER_FIRED.equals(action)) {
                 DailyReminderScheduler.handleAlarmFired(context);
+            } else if (DailyReminderScheduler.ACTION_WORKOUT_REMINDER_FIRED.equals(action)) {
+                DailyReminderScheduler.handleWorkoutAlarmFired(context);
             } else if (
                 Intent.ACTION_BOOT_COMPLETED.equals(action) ||
                 Intent.ACTION_MY_PACKAGE_REPLACED.equals(action) ||
@@ -25,6 +27,7 @@ public final class DailyReminderReceiver extends BroadcastReceiver {
                 Intent.ACTION_TIMEZONE_CHANGED.equals(action)
             ) {
                 DailyReminderScheduler.scheduleOrCancel(context);
+                DailyReminderScheduler.scheduleOrCancelWorkout(context);
             }
         } catch (Exception ignored) {
             // Evita cierres si Android entrega un broadcast antes de estar listo el almacenamiento.

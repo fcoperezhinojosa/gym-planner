@@ -281,4 +281,60 @@ describe("db schema indexes & phase 3 queries (PGlite)", () => {
       .where(and(eq(s.calendarOverrides.userId, userId), inArray(s.calendarOverrides.date, ["2026-12-02", "2026-12-03"])));
     expect(afterUndo).toHaveLength(0);
   });
+
+  it("persiste y actualiza las preferencias del aviso motivador de inicio de rutina en users", async () => {
+    const [initial] = await db
+      .select({
+        enabled: s.users.workoutReminderEnabled,
+        hour: s.users.workoutReminderHour,
+        minute: s.users.workoutReminderMinute,
+        tone: s.users.workoutReminderTone,
+        lastSentDate: s.users.workoutReminderLastSentDate,
+        lastMsgIdx: s.users.workoutReminderLastMsgIdx,
+      })
+      .from(s.users)
+      .where(eq(s.users.id, userId));
+
+    expect(initial).toEqual({
+      enabled: false,
+      hour: 8,
+      minute: 0,
+      tone: "auto",
+      lastSentDate: null,
+      lastMsgIdx: null,
+    });
+
+    await db
+      .update(s.users)
+      .set({
+        workoutReminderEnabled: true,
+        workoutReminderHour: 7,
+        workoutReminderMinute: 30,
+        workoutReminderTone: "funny",
+        workoutReminderLastSentDate: "2026-12-04",
+        workoutReminderLastMsgIdx: 3,
+      })
+      .where(eq(s.users.id, userId));
+
+    const [updated] = await db
+      .select({
+        enabled: s.users.workoutReminderEnabled,
+        hour: s.users.workoutReminderHour,
+        minute: s.users.workoutReminderMinute,
+        tone: s.users.workoutReminderTone,
+        lastSentDate: s.users.workoutReminderLastSentDate,
+        lastMsgIdx: s.users.workoutReminderLastMsgIdx,
+      })
+      .from(s.users)
+      .where(eq(s.users.id, userId));
+
+    expect(updated).toEqual({
+      enabled: true,
+      hour: 7,
+      minute: 30,
+      tone: "funny",
+      lastSentDate: "2026-12-04",
+      lastMsgIdx: 3,
+    });
+  });
 });

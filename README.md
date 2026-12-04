@@ -62,9 +62,12 @@ La carpeta `mobile/` envuelve la web desplegada en Vercel con Capacitor para añ
 - Tras instalar el APK, abre **Más → Temporizador flotante (Android)** para activar los permisos (*Mostrar sobre otras apps*, *Notificaciones* y *Batería sin restricciones* en OnePlus/OxygenOS) y probar la pastilla con el botón de 10 s.
 - *(Opcional)* Si añades los secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` en GitHub, el workflow firmará en modo `release` para actualizar el APK encima sin perder permisos.
 
-### Notificaciones push (recordatorio diario)
+### Notificaciones push (inicio de rutina y cierre del día)
 
-La app soporta notificaciones Web Push (Android Chrome / PWA, escritorio e iOS 16.4+ instalada) para recordar al final del día registrar kcal y actividad, abriendo `/cierre`:
+La app soporta notificaciones Web Push (Android Chrome / PWA, escritorio e iOS 16.4+ instalada) y alarmas nativas en la APK Android para dos avisos configurables en **Más → Notificaciones**:
+
+- **Aviso para empezar la rutina**: configurable a la hora en que entrenas (bloques de 30 min, `05:00`–`23:30`) con mensajes graciosos y motivadores adaptados a la franja horaria (mañana con sueño, mediodía, tarde post-trabajo o noche), estilo seleccionable y el nombre de la rutina que toca ese día. En días de descanso o si ya empezaste a entrenar, no avisa. Al tocarlo abre **Hoy** (`/`).
+- **Cierre del día**: recordatorio por la tarde-noche para registrar pasos, actividades extra y kcal si todavía faltan, abriendo `/cierre`.
 
 1. Genera un par de claves VAPID (gratuitas, una sola vez):
    ```bash
@@ -75,7 +78,7 @@ La app soporta notificaciones Web Push (Android Chrome / PWA, escritorio e iOS 1
    - `VAPID_PRIVATE_KEY` (clave privada)
    - `VAPID_SUBJECT` (p. ej. `mailto:tu-email@ejemplo.com`)
 3. Aplica la migración en producción (`DATABASE_URL="postgres://…" npm run db:setup`).
-4. El archivo `vercel.json` programa automáticamente un Vercel Schedule cada hora (`daily-reminders`) que avisa a cada usuario a su hora configurada en **Más → Notificaciones** solo si hoy le falta registrar kcal o actividad.
+4. El archivo `vercel.json` programa automáticamente un Vercel Schedule cada 30 minutos (`daily-reminders`) que evalúa ambos avisos según la hora local y el plan de cada usuario.
 
 ## Acceso para IAs (API REST + MCP)
 

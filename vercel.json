@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ] && [ -n \"$DATABASE_URL\" ]; then npm run db:setup; fi && npm run build",
   "functions": {
     "src/app/api/schedules/daily-reminders/route.ts": {
       "experimentalTriggers": [
@@ -11,7 +12,7 @@
   },
   "schedules": {
     "daily-reminders": {
-      "schedule": "0 * * * *",
+      "schedule": "0,30 * * * *",
       "function": "api/schedules/daily-reminders"
     }
   }

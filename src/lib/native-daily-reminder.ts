@@ -1,7 +1,10 @@
+import type { UpcomingWorkoutReminderDay } from "./workout-motivation";
+
 /**
  * Puente sin dependencias hacia el plugin nativo Android (Capacitor: DailyReminder)
- * para programar el recordatorio diario local con AlarmManager y abrir `/cierre`
- * al tocar la notificación.
+ * para programar:
+ * - el recordatorio diario local de Cierre del día con AlarmManager (abre `/cierre`),
+ * - el aviso motivador de inicio de rutina con AlarmManager (abre `/`).
  *
  * En navegador/PWA normal todas las llamadas nativas son no-op seguras.
  */
@@ -10,6 +13,19 @@ export type NativeDailyReminderStatus = {
   enabled: boolean;
   hour: number;
   minute: number;
+  configured: boolean;
+  nextTriggerAtMs: number;
+  hasNotificationPermission: boolean;
+  canScheduleExactAlarms: boolean;
+  batteryUnrestricted: boolean;
+  supportsWorkout?: boolean;
+};
+
+export type NativeWorkoutReminderStatus = {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  tone: string;
   configured: boolean;
   nextTriggerAtMs: number;
   hasNotificationPermission: boolean;
@@ -26,8 +42,17 @@ type PluginListenerHandle = { remove: () => Promise<void> | void };
 type DailyReminderPluginInterface = {
   getStatus(): Promise<NativeDailyReminderStatus>;
   configure(options: { enabled: boolean; hour: number; minute?: number }): Promise<NativeDailyReminderStatus>;
+  getWorkoutStatus(): Promise<NativeWorkoutReminderStatus>;
+  configureWorkout(options: {
+    enabled: boolean;
+    hour: number;
+    minute?: number;
+    tone?: string;
+    upcomingDays?: Record<string, UpcomingWorkoutReminderDay>;
+  }): Promise<NativeWorkoutReminderStatus>;
   requestNotificationPermission(): Promise<NativeDailyReminderStatus>;
   sendTest(): Promise<{ sent: boolean; reason?: string }>;
+  sendWorkoutTest(options?: { title?: string; body?: string }): Promise<{ sent: boolean; reason?: string }>;
   consumePendingRoute(): Promise<{ path: string | null }>;
   addListener(
     eventName: "openRoute",
@@ -98,6 +123,38 @@ export async function configureNativeDailyReminder(options: {
   }
 }
 
+export async function getNativeWorkoutReminderStatus(): Promise<NativeWorkoutReminderStatus | null> {
+  const plugin = getPlugin();
+  if (!plugin) return null;
+  try {
+    return await plugin.getWorkoutStatus();
+  } catch {
+    return null;
+  }
+}
+
+export async function configureNativeWorkoutReminder(options: {
+  enabled: boolean;
+  hour: number;
+  minute?: number;
+  tone?: string;
+  upcomingDays?: Record<string, UpcomingWorkoutReminderDay>;
+}): Promise<NativeWorkoutReminderStatus | null> {
+  const plugin = getPlugin();
+  if (!plugin) return null;
+  try {
+    return await plugin.configureWorkout({
+      enabled: options.enabled,
+      hour: options.hour,
+      minute: options.minute ?? 0,
+      tone: options.tone ?? "auto",
+      ...(options.upcomingDays ? { upcomingDays: options.upcomingDays } : {}),
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function requestNativeDailyReminderPermission(): Promise<NativeDailyReminderStatus | null> {
   const plugin = getPlugin();
   if (!plugin) return null;
@@ -113,6 +170,19 @@ export async function sendNativeDailyReminderTest(): Promise<{ sent: boolean; re
   if (!plugin) return null;
   try {
     return await plugin.sendTest();
+  } catch {
+    return null;
+  }
+}
+
+export async function sendNativeWorkoutReminderTest(options?: {
+  title?: string;
+  body?: string;
+}): Promise<{ sent: boolean; reason?: string } | null> {
+  const plugin = getPlugin();
+  if (!plugin) return null;
+  try {
+    return await plugin.sendWorkoutTest(options ?? {});
   } catch {
     return null;
   }
@@ -173,6 +243,20 @@ export function shouldAutoSyncNativeReminder(
     nativeStatus.enabled !== serverPrefs.enabled ||
     nativeStatus.hour !== serverPrefs.hour ||
     nativeStatus.minute !== targetMinute
+  );
+}
+
+/** Decide si debemos sincronizar las preferencias del aviso de rutina hacia Android. */
+export function shouldAutoSyncNativeWorkoutReminder(
+  nativeStatus: Pick<NativeWorkoutReminderStatus, "configured" | "enabled" | "hour" | "minute" | "tone">,
+  serverPrefs: { enabled: boolean; hour: number; minute: number; tone: string },
+): boolean {
+  return (
+    !nativeStatus.configured ||
+    nativeStatus.enabled !== serverPrefs.enabled ||
+    nativeStatus.hour !== serverPrefs.hour ||
+    nativeStatus.minute !== serverPrefs.minute ||
+    nativeStatus.tone !== serverPrefs.tone
   );
 }
 
