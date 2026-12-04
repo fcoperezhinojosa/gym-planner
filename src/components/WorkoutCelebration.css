@@ -1,0 +1,645 @@
+/* Animaciones SVG/CSS de marca para la celebración al acabar el último ejercicio. */
+
+.gp-celeb-emblem * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Carcasas (CircleShell / SquircleShell) */
+@keyframes gp-c-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes gp-c-sq-trace {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -476;
+  }
+}
+
+.gp-c-orbit {
+  animation: gp-c-orbit 5s linear infinite;
+  transform-box: initial;
+  transform-origin: 0 0;
+}
+
+.gp-c-sq-trace {
+  animation: gp-c-sq-trace 3.2s linear infinite;
+}
+
+/* Micro-movimientos compartidos */
+@keyframes gp-c-bob {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3.5px);
+  }
+}
+
+@keyframes gp-c-spark {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.65);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes gp-c-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes gp-c-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  30% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+}
+
+.gp-c-bob {
+  animation: gp-c-bob 1.7s ease-in-out infinite;
+}
+
+.gp-c-spark1 {
+  animation: gp-c-spark 1.6s ease-in-out infinite;
+}
+
+.gp-c-spark2 {
+  animation: gp-c-spark 1.6s ease-in-out infinite 0.5s;
+}
+
+.gp-c-spark3 {
+  animation: gp-c-spark 1.6s ease-in-out infinite 1s;
+}
+
+.gp-c-pulse {
+  animation: gp-c-pulse 2s ease-in-out infinite;
+}
+
+.gp-c-rise1 {
+  animation: gp-c-rise 1.7s ease-out infinite;
+}
+
+.gp-c-rise2 {
+  animation: gp-c-rise 1.7s ease-out infinite 0.55s;
+}
+
+.gp-c-rise3 {
+  animation: gp-c-rise 1.7s ease-out infinite 1.1s;
+}
+
+/* 1. Go to the fucking gym? -> ¡Hecho! */
+@keyframes gp-c1-nod {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  35% {
+    transform: translateY(2px) rotate(-3deg);
+  }
+  65% {
+    transform: translateY(-2px) rotate(3deg);
+  }
+}
+
+@keyframes gp-c1-gun {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  40% {
+    transform: translateY(-3px) scale(1.08);
+  }
+  60% {
+    transform: translateY(1px) scale(0.98);
+  }
+}
+
+.gp-c1-nod {
+  animation: gp-c1-nod 1.6s ease-in-out infinite;
+}
+
+.gp-c1-gunL {
+  animation: gp-c1-gun 1.2s cubic-bezier(0.34, 1.5, 0.64, 1) infinite;
+}
+
+.gp-c1-gunR {
+  animation: gp-c1-gun 1.2s cubic-bezier(0.34, 1.5, 0.64, 1) infinite 0.15s;
+}
+
+/* 3. Carry the boats */
+@keyframes gp-c3-boat {
+  0%,
+  100% {
+    transform: translateY(3px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(2deg);
+  }
+}
+
+@keyframes gp-c3-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+.gp-c3-boat {
+  animation: gp-c3-boat 2s ease-in-out infinite;
+}
+
+.gp-c3-drop1 {
+  animation: gp-c3-drop 1.4s ease-in infinite;
+}
+
+.gp-c3-drop2 {
+  animation: gp-c3-drop 1.4s ease-in infinite 0.45s;
+}
+
+.gp-c3-drop3 {
+  animation: gp-c3-drop 1.4s ease-in infinite 0.9s;
+}
+
+/* 4. Escaped Matrix */
+@keyframes gp-c4-rain {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px);
+  }
+  25% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(48px);
+  }
+}
+
+@keyframes gp-c4-croissant {
+  0%,
+  18% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: translate(-22px, -14px) rotate(-65deg) scale(0.82);
+    opacity: 0.9;
+  }
+  75%,
+  100% {
+    transform: translate(-34px, -22px) rotate(-130deg) scale(0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes gp-c4-chop {
+  0%,
+  100% {
+    transform: rotate(12deg);
+  }
+  28% {
+    transform: rotate(-22deg);
+  }
+  52% {
+    transform: rotate(8deg);
+  }
+}
+
+.gp-c4-r1 {
+  animation: gp-c4-rain 1.7s linear infinite;
+}
+
+.gp-c4-r2 {
+  animation: gp-c4-rain 1.7s linear infinite 0.55s;
+}
+
+.gp-c4-r3 {
+  animation: gp-c4-rain 1.7s linear infinite 1.1s;
+}
+
+.gp-c4-croissant {
+  animation: gp-c4-croissant 2.2s ease-out infinite;
+}
+
+.gp-c4-chop {
+  animation: gp-c4-chop 2.2s cubic-bezier(0.34, 1.4, 0.64, 1) infinite;
+  transform-origin: right center;
+}
+
+/* 5. Absolute Cinema */
+@keyframes gp-c5-handsL {
+  0%,
+  100% {
+    transform: rotate(-6deg) translateY(2px);
+  }
+  50% {
+    transform: rotate(6deg) translateY(-3px);
+  }
+}
+
+@keyframes gp-c5-handsR {
+  0%,
+  100% {
+    transform: rotate(6deg) translateY(2px);
+  }
+  50% {
+    transform: rotate(-6deg) translateY(-3px);
+  }
+}
+
+@keyframes gp-c5-beam {
+  0%,
+  100% {
+    opacity: 0.16;
+  }
+  50% {
+    opacity: 0.34;
+  }
+}
+
+.gp-c5-handsL {
+  animation: gp-c5-handsL 2.4s ease-in-out infinite;
+}
+
+.gp-c5-handsR {
+  animation: gp-c5-handsR 2.4s ease-in-out infinite;
+}
+
+.gp-c5-beam {
+  animation: gp-c5-beam 2.4s ease-in-out infinite;
+}
+
+/* 6. Batido y Tupper desbloqueados */
+@keyframes gp-c6-shaker {
+  0%,
+  100% {
+    transform: translateY(3px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(3deg);
+  }
+}
+
+.gp-c6-shaker {
+  animation: gp-c6-shaker 2s ease-in-out infinite;
+}
+
+/* 11. Aura +9000 */
+@keyframes gp-c11-aura {
+  0%,
+  100% {
+    transform: scale(0.95, 0.94);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.08, 1.12);
+    opacity: 0.9;
+  }
+}
+
+@keyframes gp-c11-plate {
+  0%,
+  100% {
+    transform: translateY(4px) rotate(-6deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(6deg);
+  }
+}
+
+.gp-c11-aura {
+  animation: gp-c11-aura 0.9s ease-in-out infinite;
+}
+
+.gp-c11-plate1 {
+  animation: gp-c11-plate 1.7s ease-in-out infinite;
+}
+
+.gp-c11-plate2 {
+  animation: gp-c11-plate 1.7s ease-in-out infinite 0.55s;
+}
+
+/* 15. Mañana escaleras de lado */
+@keyframes gp-c15-wobble {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(-4deg);
+  }
+  25% {
+    transform: translate(2px, -5px) rotate(5deg);
+  }
+  50% {
+    transform: translate(0, 0) rotate(-5deg);
+  }
+  75% {
+    transform: translate(-2px, -5px) rotate(4deg);
+  }
+}
+
+.gp-c15-wobble {
+  animation: gp-c15-wobble 1.6s ease-in-out infinite;
+}
+
+/* 16. Cinturón de campeón */
+@keyframes gp-c16-belt {
+  0%,
+  100% {
+    transform: translateY(2px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(3deg);
+  }
+}
+
+.gp-c16-belt {
+  animation: gp-c16-belt 2.3s ease-in-out infinite;
+}
+
+/* 17. Ciencia del hierro */
+@keyframes gp-c17-bub {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.5);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(1.1);
+  }
+}
+
+.gp-c17-b1 {
+  animation: gp-c17-bub 1.6s ease-out infinite;
+}
+
+.gp-c17-b2 {
+  animation: gp-c17-bub 1.6s ease-out infinite 0.5s;
+}
+
+.gp-c17-b3 {
+  animation: gp-c17-bub 1.6s ease-out infinite 1s;
+}
+
+/* 18. Cum Laude */
+@keyframes gp-c18-cap {
+  0%,
+  100% {
+    transform: translateY(2px) rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(4deg);
+  }
+}
+
+@keyframes gp-c18-tassel {
+  0%,
+  100% {
+    transform: rotate(-14deg);
+  }
+  50% {
+    transform: rotate(16deg);
+  }
+}
+
+.gp-c18-cap {
+  animation: gp-c18-cap 2.1s ease-in-out infinite;
+}
+
+.gp-c18-tassel {
+  animation: gp-c18-tassel 2.1s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+/* 19. Modo Espartano */
+@keyframes gp-c19-plume {
+  0%,
+  100% {
+    transform: rotate(-3deg) scaleX(1);
+  }
+  50% {
+    transform: rotate(4deg) scaleX(1.04);
+  }
+}
+
+.gp-c19-plume {
+  animation: gp-c19-plume 1.5s ease-in-out infinite;
+}
+
+/* 20. Modo Zen · Dopamina al 100 % */
+@keyframes gp-c20-cloud {
+  0%,
+  100% {
+    transform: translateY(3px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.gp-c20-cloud {
+  animation: gp-c20-cloud 2.8s ease-in-out infinite;
+}
+
+/* ─── Modal de celebración, confeti y banner de 100 % ─── */
+@keyframes gp-celeb-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gp-celeb-card-in {
+  0% {
+    opacity: 0;
+    transform: translateY(26px) scale(0.88);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes gp-celeb-sunburst {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes gp-celeb-stage-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gp-celeb-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gp-celeb-trophy-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-2.5px) rotate(4deg);
+  }
+}
+
+@keyframes gp-celeb-confetti {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.5) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+    transform: translate3d(var(--gp-cx-mid), var(--gp-cy-peak), 0) scale(1.05) rotate(calc(var(--gp-crot) * 0.4));
+  }
+  80% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--gp-cx-end), var(--gp-cy-end), 0) scale(0.85) rotate(var(--gp-crot));
+  }
+}
+
+@keyframes gp-celeb-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.gp-celeb-backdrop {
+  animation: gp-celeb-backdrop-in 240ms ease-out both;
+}
+
+.gp-celeb-card {
+  animation: gp-celeb-card-in 420ms cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+.gp-celeb-sunburst {
+  animation: gp-celeb-sunburst 18s linear infinite;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(47, 85, 244, 0.28) 0deg 12deg,
+    transparent 12deg 24deg,
+    rgba(74, 222, 128, 0.16) 24deg 30deg,
+    transparent 30deg 45deg
+  );
+}
+
+.gp-celeb-stage {
+  animation: gp-celeb-stage-in 340ms cubic-bezier(0.22, 1.3, 0.36, 1) both;
+}
+
+.gp-celeb-badge {
+  animation: gp-celeb-badge-pop 360ms cubic-bezier(0.22, 1.4, 0.36, 1) 140ms both;
+}
+
+.gp-celeb-trophy {
+  display: inline-block;
+  animation: gp-celeb-trophy-bob 1.9s ease-in-out infinite;
+}
+
+.gp-celeb-confetti-piece {
+  animation: gp-celeb-confetti var(--gp-cdur) cubic-bezier(0.16, 0.84, 0.32, 1) var(--gp-cdelay) both;
+  will-change: transform, opacity;
+}
+
+.gp-celeb-banner-in {
+  animation: gp-celeb-banner-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gp-celeb-emblem *,
+  .gp-celeb-backdrop,
+  .gp-celeb-card,
+  .gp-celeb-sunburst,
+  .gp-celeb-stage,
+  .gp-celeb-badge,
+  .gp-celeb-trophy,
+  .gp-celeb-confetti-piece,
+  .gp-celeb-banner-in {
+    animation: none !important;
+  }
+  .gp-celeb-confetti-piece {
+    display: none;
+  }
+}

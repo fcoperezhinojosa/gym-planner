@@ -27,6 +27,18 @@ import {
   type RestRotationState,
 } from "@/lib/rest-motivation";
 import {
+  EMPTY_CELEBRATION_ROTATION,
+  didJustCompleteWorkout,
+  isSessionFullyCompleted,
+  pickNextCelebration,
+  playVictoryFanfare,
+  readCelebrationRotation,
+  triggerCelebrationHaptics,
+  writeCelebrationRotation,
+  type CelebrationMoment,
+  type CelebrationRotationState,
+} from "@/lib/workout-celebration";
+import {
   clearRestTimerState,
   getNativeRestState,
   pauseNativeRestTimer,
@@ -52,6 +64,7 @@ import { SessionSets } from "./SessionSets";
 import { toast } from "./Toast";
 import { Button, Card, cx } from "./ui";
 import { useDebouncedSave } from "./useDebouncedSave";
+import { WorkoutCelebrationModal } from "./WorkoutCelebrationModal";
 
 type Prev = Record<string, { date: string; sets: { reps: number; weightKg: number }[] }>;
 
@@ -128,6 +141,12 @@ export function SessionRunner({
   const restExerciseNameRef = useRef<string>("");
   const nativeRestActiveRef = useRef<boolean>(false);
   const restRotationRef = useRef<RestRotationState>(EMPTY_REST_ROTATION);
+  const celebrationRotationRef = useRef<CelebrationRotationState>(EMPTY_CELEBRATION_ROTATION);
+  const hasCelebratedRef = useRef<boolean>(false);
+  const isCompleteRef = useRef<boolean>(false);
+  const [celebrationMoment, setCelebrationMoment] = useState<CelebrationMoment | null>(null);
+  const [celebrationOpen, setCelebrationOpen] = useState(false);
+  const [celebrationBurstKey, setCelebrationBurstKey] = useState(0);
   useEffect(() => {
     restSetContextRef.current = restSetContext;
   }, [restSetContext]);
@@ -142,6 +161,19 @@ export function SessionRunner({
   }, []);
 
   const getProgress = (e: SessionDetail["exercises"][number]): Progress => localProgress[e.id] ?? progressOf(e.sets);
+
+  function openCelebration(withFeedback: boolean) {
+    const { moment, nextState } = pickNextCelebration(celebrationRotationRef.current);
+    celebrationRotationRef.current = nextState;
+    writeCelebrationRotation(nextState);
+    setCelebrationMoment(moment);
+    setCelebrationBurstKey((k) => k + 1);
+    setCelebrationOpen(true);
+    if (withFeedback) {
+      playVictoryFanfare();
+      triggerCelebrationHaptics();
+    }
+  }
 
   // Ejercicio desplegado: respeta el ?ex= al volver del detalle, o el primero con series pendientes.
   const [activeId, setActiveId] = useState<number | null>(() => {
@@ -162,13 +194,15 @@ export function SessionRunner({
         }) ?? session.exercises[session.exercises.length - 1])?.id ?? null;
 
   // Totales derivados siempre de la lista actual de ejercicios (nunca queda desfasado al añadir/quitar).
-  const totals = session.exercises.reduce(
-    (a, e) => {
-      const p = getProgress(e);
-      return { done: a.done + p.done, total: a.total + p.total, volume: a.volume + p.volume };
-    },
+  const allProgress = session.exercises.map((e) => getProgress(e));
+  const totals = allProgress.reduce(
+    (a, p) => ({ done: a.done + p.done, total: a.total + p.total, volume: a.volume + p.volume }),
     { done: 0, total: 0, volume: 0 },
   );
+  const allExercisesDone = !finished && isSessionFullyCompleted(allProgress);
+  useEffect(() => {
+    isCompleteRef.current = allExercisesDone;
+  }, [allExercisesDone]);
 
   const [queuedFinish, setQueuedFinish] = useState(false);
   const exerciseIds = session.exercises.map((e) => e.id);
@@ -187,6 +221,7 @@ export function SessionRunner({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPauseState(readPauseState(session.id));
     setQueuedFinish(pendingFinish(session.id) !== null);
+    celebrationRotationRef.current = readCelebrationRotation();
 
     const savedRest = readRestTimerState(session.id);
     if (savedRest) {
@@ -525,7 +560,10 @@ export function SessionRunner({
             aria-valuenow={totals.done}
             className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-card-2"
           >
-            <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${totals.total ? (totals.done / totals.total) * 100 : 0}%` }} />
+            <div
+              className={cx("h-full rounded-full transition-[width,background-color]", allExercisesDone ? "bg-good" : "bg-accent")}
+              style={{ width: `${totals.total ? (totals.done / totals.total) * 100 : 0}%` }}
+            />
           </div>
         </div>
       )}
@@ -551,6 +589,41 @@ export function SessionRunner({
         <Card className="border-accent/50 p-3 text-sm">
           Entreno terminado y guardado en el móvil. Se enviará solo cuando vuelva la señal.
         </Card>
+      )}
+
+      {allExercisesDone && !queuedFinish && (
+        <div className="gp-celeb-banner-in flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#4ade80]/40 bg-navy px-4 py-3 text-white shadow-[0_8px_24px_rgba(16,26,61,0.22)]">
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
+              <span aria-hidden="true">🏆</span>
+              <span>¡Rutina de hoy al 100&nbsp;%!</span>
+            </p>
+            <p className="text-xs text-periwinkle">Buen curro, máquina. Ya puedes guardar el entreno.</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (celebrationMoment) {
+                  setCelebrationBurstKey((k) => k + 1);
+                  setCelebrationOpen(true);
+                } else {
+                  openCelebration(true);
+                }
+              }}
+              className="h-9 cursor-pointer rounded-full border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white transition hover:bg-white/20 active:scale-[.98]"
+            >
+              Ver celebración
+            </button>
+            <button
+              type="button"
+              onClick={() => setFinishing(true)}
+              className="h-9 cursor-pointer rounded-full bg-[#4ade80] px-3.5 text-xs font-bold text-[#081529] transition hover:brightness-105 active:scale-[.98]"
+            >
+              Terminar
+            </button>
+          </div>
+        </div>
       )}
 
       {finished && (
@@ -590,9 +663,27 @@ export function SessionRunner({
             previous={previous[ex.exerciseId]}
             registerCancel={registerCancel}
             onSelect={() => setActiveId(ex.id)}
-            onSets={(sets) => {
+            onSets={(sets, fromUser) => {
               const nextP = progressOf(sets);
+              const prevList = session.exercises.map((e) => getProgress(e));
+              const nextList = session.exercises.map((e) => (e.id === ex.id ? nextP : getProgress(e)));
+              const nowComplete = !finished && isSessionFullyCompleted(nextList);
+              isCompleteRef.current = nowComplete;
               setLocalProgress((cur) => ({ ...cur, [ex.id]: nextP }));
+
+              if (fromUser && !finished && didJustCompleteWorkout(prevList, nextList)) {
+                setRestUntil(null);
+                setRestPausedMs(null);
+                clearRestTimerState(session.id);
+                nativeRestActiveRef.current = false;
+                void stopNativeRestTimer();
+                if (!hasCelebratedRef.current) {
+                  hasCelebratedRef.current = true;
+                  openCelebration(true);
+                }
+                return;
+              }
+
               // Al terminar el ejercicio actual se pasa al siguiente con series pendientes.
               if (!finished && ex.id === effectiveActiveId && nextP.total > 0 && nextP.done === nextP.total) {
                 const after = session.exercises.slice(idx + 1).concat(session.exercises.slice(0, idx));
@@ -604,7 +695,7 @@ export function SessionRunner({
               }
             }}
             onCompleteSet={(setIndex, totalSets) => {
-              if (finished || ex.restSeconds <= 0) return;
+              if (finished || ex.restSeconds <= 0 || isCompleteRef.current) return;
               const { moment, nextState } = pickNextRestMoment(restRotationRef.current);
               restRotationRef.current = nextState;
               restExerciseNameRef.current = ex.name;
@@ -721,6 +812,8 @@ export function SessionRunner({
             start(async () => {
               try {
                 await addExercisesToSession(session.id, ids);
+                hasCelebratedRef.current = false;
+                isCompleteRef.current = false;
                 setPicker(false);
                 toast(ids.length === 1 ? "Ejercicio añadido" : `${ids.length} ejercicios añadidos`);
               } catch {
@@ -728,6 +821,24 @@ export function SessionRunner({
               }
             })
           }
+        />
+      )}
+
+      {celebrationOpen && celebrationMoment && !finished && (
+        <WorkoutCelebrationModal
+          moment={celebrationMoment}
+          burstKey={celebrationBurstKey}
+          routineName={session.name}
+          exercisesCount={session.exercises.length}
+          completedSets={totals.done}
+          volumeKg={totals.volume}
+          elapsedSec={elapsed}
+          onNextAnimation={() => openCelebration(false)}
+          onFinishWorkout={() => {
+            setCelebrationOpen(false);
+            setFinishing(true);
+          }}
+          onClose={() => setCelebrationOpen(false)}
         />
       )}
 
@@ -808,7 +919,7 @@ function SessionExerciseCard({
   previous?: { date: string; sets: { reps: number; weightKg: number }[] };
   registerCancel: (seId: number, cancel: () => void) => () => void;
   onSelect: () => void;
-  onSets: (sets: EditableSet[]) => void;
+  onSets: (sets: EditableSet[], fromUser: boolean) => void;
   onCompleteSet: (setIndex: number, totalSets: number) => void;
   onRemove: () => void;
 }) {
@@ -851,7 +962,7 @@ function SessionExerciseCard({
     if (p) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setSets(p);
-      onSetsRef.current(p);
+      onSetsRef.current(p, false);
     }
     const pn = pendingExerciseNotes(ex.id);
     if (pn !== null) {
@@ -973,7 +1084,7 @@ function SessionExerciseCard({
           setSets(next);
           queueSets(ex.id, next);
           schedule(next);
-          onSets(next);
+          onSets(next, true);
         }}
       />
     </section>

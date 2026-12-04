@@ -44,6 +44,14 @@ import {
   pickNextRestMoment,
   shouldExpandRest,
 } from "../src/lib/rest-motivation";
+import {
+  CELEBRATION_ANIMATIONS,
+  CELEBRATION_BY_ID,
+  EMPTY_CELEBRATION_ROTATION,
+  didJustCompleteWorkout,
+  isSessionFullyCompleted,
+  pickNextCelebration,
+} from "../src/lib/workout-celebration";
 import { calendarCellEmojis, doneDayEmojis, doneDayTitle } from "../src/lib/week";
 import { reconcileRestWithNative, type NativeRestState } from "../src/lib/native-rest-timer";
 import {
@@ -848,5 +856,124 @@ describe("aviso motivador de inicio de rutina", () => {
       expect(upcoming["2026-11-05"].title).toContain("Pierna");
       expect(upcoming["2026-11-05"].body).not.toBe(upcoming["2026-11-04"].body);
     }
+  });
+});
+
+describe("celebración al acabar el último ejercicio", () => {
+  it("define las 12 animaciones de marca con IDs únicos, textos limpios y frases válidas", () => {
+    expect(CELEBRATION_ANIMATIONS).toHaveLength(12);
+    expect(new Set(CELEBRATION_ANIMATIONS.map((a) => a.id)).size).toBe(12);
+    for (const anim of CELEBRATION_ANIMATIONS) {
+      expect(CELEBRATION_BY_ID[anim.id]).toBe(anim);
+      expect(anim.badge.length).toBeGreaterThan(0);
+      expect(anim.topCaption.length).toBeGreaterThan(0);
+      expect(anim.bottomCaption.length).toBeGreaterThan(0);
+      expect(anim.phrases.length).toBeGreaterThanOrEqual(3);
+      expect(anim.topCaption.toLowerCase()).not.toContain("hostia");
+      expect(anim.bottomCaption.toLowerCase()).not.toContain("hostia");
+      for (const [headline, subtitle] of anim.phrases) {
+        expect(headline.length).toBeGreaterThan(0);
+        expect(subtitle.length).toBeGreaterThan(0);
+        expect(headline.toLowerCase()).not.toContain("hostia");
+        expect(subtitle.toLowerCase()).not.toContain("hostia");
+      }
+    }
+    expect(CELEBRATION_BY_ID["stairs-tomorrow"].topCaption).toBe("LO HAS DADO TODO");
+    expect(CELEBRATION_BY_ID["stairs-tomorrow"].bottomCaption).toBe("PERO MAÑANA TOCA SUBIR LAS ESCALERAS DE LADO");
+  });
+
+  it("abre con 'go to the fucking gym', rota las 12 sin repetir y evita repetir al reiniciar", () => {
+    let state = EMPTY_CELEBRATION_ROTATION;
+    const cycle1: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const res = pickNextCelebration(state);
+      cycle1.push(res.moment.animationId);
+      state = res.nextState;
+    }
+    expect(cycle1[0]).toBe("went-to-the-gym");
+    expect(new Set(cycle1).size).toBe(12);
+    const lastOfCycle1 = cycle1[cycle1.length - 1];
+
+    // Al empezar un nuevo ciclo nunca repite la última mostrada
+    for (let i = 0; i < 20; i++) {
+      const next = pickNextCelebration(state);
+      expect(next.moment.animationId).not.toBe(lastOfCycle1);
+      expect(next.nextState.seenIds).toEqual([next.moment.animationId]);
+    }
+  });
+
+  it("detecta con precisión cuándo se completa el último ejercicio restante en cualquier orden", () => {
+    expect(isSessionFullyCompleted([])).toBe(false);
+    expect(isSessionFullyCompleted([{ done: 0, total: 0 }])).toBe(false);
+    expect(
+      isSessionFullyCompleted([
+        { done: 3, total: 3 },
+        { done: 2, total: 3 },
+      ]),
+    ).toBe(false);
+    expect(
+      isSessionFullyCompleted([
+        { done: 3, total: 3 },
+        { done: 4, total: 4 },
+      ]),
+    ).toBe(true);
+
+    // Acaba el primer ejercicio siendo el último que quedaba pendiente
+    expect(
+      didJustCompleteWorkout(
+        [
+          { done: 2, total: 3 },
+          { done: 3, total: 3 },
+          { done: 4, total: 4 },
+        ],
+        [
+          { done: 3, total: 3 },
+          { done: 3, total: 3 },
+          { done: 4, total: 4 },
+        ],
+      ),
+    ).toBe(true);
+
+    // Quita una serie pendiente extra del último ejercicio y queda al 100 %
+    expect(
+      didJustCompleteWorkout(
+        [
+          { done: 3, total: 3 },
+          { done: 3, total: 4 },
+        ],
+        [
+          { done: 3, total: 3 },
+          { done: 3, total: 3 },
+        ],
+      ),
+    ).toBe(true);
+
+    // Si ya estaba todo completo, no dispara de nuevo
+    expect(
+      didJustCompleteWorkout(
+        [
+          { done: 3, total: 3 },
+          { done: 4, total: 4 },
+        ],
+        [
+          { done: 3, total: 3 },
+          { done: 4, total: 4 },
+        ],
+      ),
+    ).toBe(false);
+
+    // Desmarcar una serie no dispara celebración
+    expect(
+      didJustCompleteWorkout(
+        [
+          { done: 3, total: 3 },
+          { done: 4, total: 4 },
+        ],
+        [
+          { done: 3, total: 3 },
+          { done: 3, total: 4 },
+        ],
+      ),
+    ).toBe(false);
   });
 });
