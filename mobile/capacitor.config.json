@@ -13,7 +13,7 @@
   "android": {
     "backgroundColor": "#0b0f1e",
     "allowMixedContent": false,
-    "captureInput": true,
+    "captureInput": false,
     "webContentsDebuggingEnabled": false
   }
 }

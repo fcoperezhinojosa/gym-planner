@@ -65,6 +65,7 @@ export function SetsEditor({
               <input
                 aria-label={`Repeticiones serie ${i + 1}`}
                 inputMode="numeric"
+                pattern="[0-9]*"
                 type="number"
                 min={0}
                 value={s.reps}

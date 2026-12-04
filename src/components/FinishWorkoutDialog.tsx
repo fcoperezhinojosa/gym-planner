@@ -67,7 +67,7 @@ export function FinishWorkoutDialog({
         <h2 className="font-display text-lg font-bold">Terminar entrenamiento</h2>
         <div>
           <label className={label} htmlFor="min">Duración (min)</label>
-          <input id="min" type="number" min={1} className={input} value={minutes} onChange={(e) => setMinutes(Math.max(1, Number(e.target.value) || 1))} />
+          <input id="min" type="number" inputMode="numeric" pattern="[0-9]*" min={1} className={input} value={minutes} onChange={(e) => setMinutes(Math.max(1, Number(e.target.value) || 1))} />
         </div>
         <div>
           <span className={label}>Intensidad</span>
@@ -131,6 +131,8 @@ export function FinishWorkoutDialog({
                   <input
                     id="cardioMin"
                     type="number"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     min={1}
                     className={input}
                     value={cardioMinutes}
