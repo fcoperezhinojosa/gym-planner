@@ -103,19 +103,19 @@ function ActivityFormInner({
       {activeMeasure === "minutes" && (
         <div>
           <label className={label} htmlFor="durationMin">Duración (min)</label>
-          <input id="durationMin" name="durationMin" type="number" min={1} className={input} value={minutes} onChange={(e) => setMinutes(Number(e.target.value) || 0)} />
+          <input id="durationMin" name="durationMin" type="number" inputMode="numeric" pattern="[0-9]*" min={1} className={input} value={minutes} onChange={(e) => setMinutes(Number(e.target.value) || 0)} />
         </div>
       )}
       {activeMeasure === "km" && (
         <div>
           <label className={label} htmlFor="distanceKm">Distancia (km)</label>
-          <input id="distanceKm" name="distanceKm" type="number" step="0.1" min={0.1} className={input} value={distanceKm} onChange={(e) => setDistanceKm(Number(e.target.value) || 0)} />
+          <input id="distanceKm" name="distanceKm" type="number" inputMode="decimal" step="0.1" min={0.1} className={input} value={distanceKm} onChange={(e) => setDistanceKm(Number(e.target.value) || 0)} />
         </div>
       )}
       {activeMeasure === "steps" && (
         <div>
           <label className={label} htmlFor="steps">Pasos</label>
-          <input id="steps" name="steps" type="number" step={100} min={1} className={input} value={steps} onChange={(e) => setSteps(Number(e.target.value) || 0)} />
+          <input id="steps" name="steps" type="number" inputMode="numeric" pattern="[0-9]*" step={100} min={1} className={input} value={steps} onChange={(e) => setSteps(Number(e.target.value) || 0)} />
         </div>
       )}
       <div>

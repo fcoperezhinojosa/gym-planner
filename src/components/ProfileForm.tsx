@@ -35,7 +35,7 @@ export function ProfileForm({
       </div>
       <div>
         <label className={label} htmlFor="weight">Peso corporal (kg)</label>
-        <input id="weight" name="weight" type="number" step="0.1" defaultValue={weight} className={input} />
+        <input id="weight" name="weight" type="number" inputMode="decimal" step="0.1" defaultValue={weight} className={input} />
         <p className="mt-1 text-xs text-muted">Se usa para estimar las kcal (MET × peso × horas). Solo afecta a los entrenos nuevos.</p>
       </div>
       <div className="grid grid-cols-3 gap-3">
@@ -49,22 +49,22 @@ export function ProfileForm({
         </div>
         <div>
           <label className={label} htmlFor="birthYear">Año nac.</label>
-          <input id="birthYear" name="birthYear" type="number" inputMode="numeric" placeholder="1990" defaultValue={birthYear ?? ""} className={input} />
+          <input id="birthYear" name="birthYear" type="number" inputMode="numeric" pattern="[0-9]*" placeholder="1990" defaultValue={birthYear ?? ""} className={input} />
         </div>
         <div>
           <label className={label} htmlFor="heightCm">Altura (cm)</label>
-          <input id="heightCm" name="heightCm" type="number" inputMode="numeric" placeholder="175" defaultValue={heightCm ?? ""} className={input} />
+          <input id="heightCm" name="heightCm" type="number" inputMode="numeric" pattern="[0-9]*" placeholder="175" defaultValue={heightCm ?? ""} className={input} />
         </div>
       </div>
       <p className="-mt-1 text-xs text-muted">Para estimar tu metabolismo basal y el gasto diario total en Analítica.</p>
       <div>
         <label className={label} htmlFor="dailyIntakeKcal">Lo que comes habitualmente (kcal/día)</label>
-        <input id="dailyIntakeKcal" name="dailyIntakeKcal" type="number" inputMode="numeric" placeholder="2200" defaultValue={dailyIntakeKcal ?? ""} className={input} />
+        <input id="dailyIntakeKcal" name="dailyIntakeKcal" type="number" inputMode="numeric" pattern="[0-9]*" placeholder="2200" defaultValue={dailyIntakeKcal ?? ""} className={input} />
         <p className="mt-1 text-xs text-muted">Opcional. Se usa los días que no registras lo que has comido.</p>
       </div>
       <div>
         <label className={label} htmlFor="defaultRestSeconds">Descanso entre series (segundos)</label>
-        <input id="defaultRestSeconds" name="defaultRestSeconds" type="number" inputMode="numeric" min="0" max="600" defaultValue={defaultRestSeconds} className={input} />
+        <input id="defaultRestSeconds" name="defaultRestSeconds" type="number" inputMode="numeric" pattern="[0-9]*" min="0" max="600" defaultValue={defaultRestSeconds} className={input} />
         <p className="mt-1 text-xs text-muted">Se aplica al añadir ejercicios nuevos a una rutina o sesión.</p>
       </div>
       {state?.error && <p className="text-sm text-danger">{state.error}</p>}

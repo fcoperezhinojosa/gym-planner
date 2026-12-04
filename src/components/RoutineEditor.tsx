@@ -251,6 +251,8 @@ function RoutineExerciseCard({
             Descanso
             <input
               type="number"
+              inputMode="numeric"
+              pattern="[0-9]*"
               min={0}
               step={15}
               value={rest}

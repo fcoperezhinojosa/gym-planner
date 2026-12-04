@@ -86,7 +86,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           <>
             <div>
               <label className={label} htmlFor="weight">Peso corporal (kg) — para estimar kcal</label>
-              <input id="weight" name="weight" type="number" step="0.1" defaultValue={75} className={input} />
+              <input id="weight" name="weight" type="number" inputMode="decimal" step="0.1" defaultValue={75} className={input} />
             </div>
             <div>
               <label className={label} htmlFor="invite">Código de invitación (si te lo han dado)</label>

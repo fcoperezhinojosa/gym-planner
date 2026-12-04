@@ -57,6 +57,7 @@ function QuickIntakeCardInner({
               name="kcal"
               type="number"
               inputMode="numeric"
+              pattern="[0-9]*"
               min={0}
               max={15000}
               placeholder={defaultIntake ? String(defaultIntake) : "2200"}

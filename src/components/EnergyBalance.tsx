@@ -153,6 +153,7 @@ function IntakeForm({ today, current, defaultIntake }: { today: string; current:
           name="kcal"
           type="number"
           inputMode="numeric"
+          pattern="[0-9]*"
           min={0}
           placeholder={defaultIntake ? String(defaultIntake) : "2200"}
           defaultValue={current ?? ""}
