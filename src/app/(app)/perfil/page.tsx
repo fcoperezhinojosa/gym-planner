@@ -5,6 +5,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { logout } from "@/app/actions";
 import { ApiTokens } from "@/components/ApiTokens";
+import { AppVersionCard } from "@/components/AppVersionCard";
 import { NativeRestTimerCard } from "@/components/NativeRestTimerCard";
 import { NotificationsCard } from "@/components/NotificationsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -110,6 +111,7 @@ export default async function ProfilePage() {
       <Suspense fallback={<Card className="h-40 animate-pulse bg-card-2 p-4" />}>
         <ApiTokensSection userId={user.id} />
       </Suspense>
+      <AppVersionCard />
       <form action={logout}>
         <Button variant="secondary" className="w-full">Cerrar sesión</Button>
       </form>

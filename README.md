@@ -49,7 +49,7 @@ Para ver la cuenta atrás del descanso **flotando arriba mientras usas YouTube o
    - *Notificaciones* (servicio en segundo plano y aviso al terminar).
    - *Batería sin restricciones* (recomendado en OnePlus para evitar retrasos).
    - Desde esa misma tarjeta puedes lanzar una **prueba de 10 s** para verlo en acción.
-3. **Actualizaciones sin reinstalar (opcional):** si quieres actualizar el APK encima del anterior sin perder permisos, añade los secretos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` en GitHub. Los cambios de la web en Vercel se ven al instante sin recompilar el APK.
+3. **Aviso y actualización en 1 clic:** la app comprueba automáticamente `/api/app-version` (despliegue web + `android-version.json` de `android-latest`) y muestra un banner de aviso en cuanto hay cambios, permitiendo actualizar la web o descargar e instalar la nueva APK Android con un solo clic (también desde **Más → Versión y actualizaciones**). Para que Android actualice el APK encima del anterior sin desinstalar ni perder permisos, configura los secretos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD` en GitHub. Los cambios de la web en Vercel se detectan solos y se aplican al instante sin recompilar el APK.
 
 ### App Android (pastilla flotante de descanso)
 
