@@ -24,6 +24,11 @@ import { cacheTags } from "@/lib/cache-tags";
 import { lastSetsByExercise } from "@/lib/data";
 import { isValidTimeZone } from "@/lib/reminders";
 import { isValidWorkoutTone, normalizeWorkoutMinute } from "@/lib/workout-motivation";
+import { GOAL_OPTIONS, isGoalType, isRirLevel } from "@/lib/goals";
+import { isMealType, summarizeDailyMeals } from "@/lib/meals";
+import type { CoachActionPayload } from "@/lib/coach-rules";
+import { encryptSecret, maskApiKey } from "@/lib/ai/crypto";
+import { DEFAULT_GEMINI_MODEL, formatAiError, resolveUserModel, verifyGeminiConnection } from "@/lib/ai/provider";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
 
@@ -88,7 +93,13 @@ export async function updateProfile(_: FormState, form: FormData): Promise<FormS
   const defaultRestSeconds = clamp(Math.round(num(form.get("defaultRestSeconds"), 60)), 0, 600);
   const db = await getDb();
   await db.update(s.users).set({ name, bodyWeightKg, sex, birthYear, heightCm, dailyIntakeKcal, defaultRestSeconds }).where(eq(s.users.id, user.id));
+  const today = todayISO(new Date(), user.reminderTimeZone);
+  await db
+    .insert(s.bodyWeightLogs)
+    .values({ userId: user.id, date: today, weightKg: bodyWeightKg })
+    .onConflictDoUpdate({ target: [s.bodyWeightLogs.userId, s.bodyWeightLogs.date], set: { weightKg: bodyWeightKg } });
   updateTag(cacheTags.userProfile(user.id));
+  updateTag(cacheTags.goals(user.id));
   refresh();
   return { ok: true };
 }
@@ -686,6 +697,21 @@ export async function saveSessionExerciseNotes(seId: number, notes: string): Pro
   return { ok: true };
 }
 
+export async function saveSessionExerciseRir(seId: number, rirLevel: string | null): Promise<{ ok: true } | { ok: false; missing: true }> {
+  const user = await requireUser();
+  const owned = await findOwnedSessionExercise(user.id, seId);
+  if (!owned) return { ok: false, missing: true };
+  const db = await getDb();
+  const clean = isRirLevel(rirLevel) ? rirLevel : null;
+  await db.update(s.sessionExercises).set({ rirLevel: clean }).where(eq(s.sessionExercises.id, seId));
+  updateTag(cacheTags.session(owned.sessionId));
+  if (owned.endedAt !== null) {
+    updateTag(cacheTags.analytics(user.id));
+    updateTag(cacheTags.coach(user.id));
+  }
+  return { ok: true };
+}
+
 export async function finishWorkout(
   sessionId: number,
   opts: {
@@ -912,9 +938,10 @@ export async function logIntake(_: FormState, form: FormData): Promise<FormState
   else
     await db
       .insert(s.intakeLogs)
-      .values({ userId: user.id, date, kcal })
-      .onConflictDoUpdate({ target: [s.intakeLogs.userId, s.intakeLogs.date], set: { kcal } });
+      .values({ userId: user.id, date, kcal, source: "manual" })
+      .onConflictDoUpdate({ target: [s.intakeLogs.userId, s.intakeLogs.date], set: { kcal, source: "manual" } });
   updateTag(cacheTags.energy(user.id));
+  updateTag(cacheTags.coach(user.id));
   refresh();
   return { ok: true };
 }
@@ -1025,4 +1052,429 @@ export async function updateWorkoutReminderSettings(_: FormState, form: FormData
   updateTag(cacheTags.userProfile(user.id));
   refresh();
   return { ok: true };
+}
+
+/* ───────────── Objetivos, Peso y Google Gemini ───────────── */
+
+export async function saveUserGoals(_: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const rawType = str(form.get("goalType"));
+  const goalType = isGoalType(rawType) ? rawType : "recomp";
+  const defaultRate = GOAL_OPTIONS[goalType].defaultRateKg;
+  const weeklyRateKg = clamp(Math.round(num(form.get("weeklyRateKg"), defaultRate) * 100) / 100, -1.5, 1.0);
+  const twRaw = num(form.get("targetWeightKg"), NaN);
+  const targetWeightKg = Number.isFinite(twRaw) && twRaw >= 30 && twRaw <= 250 ? Math.round(twRaw * 10) / 10 : null;
+  const targetKcalMode = str(form.get("targetKcalMode")) === "manual" ? "manual" : "auto";
+  const optInt = (k: string, min: number, max: number) => {
+    const raw = str(form.get(k));
+    if (!raw) return null;
+    const v = Math.round(num(raw, NaN));
+    return Number.isFinite(v) && v >= min && v <= max ? v : null;
+  };
+  const targetDailyKcal = targetKcalMode === "manual" ? optInt("targetDailyKcal", 1000, 8000) : null;
+  const targetProteinG = optInt("targetProteinG", 40, 400);
+  const targetCarbsG = optInt("targetCarbsG", 20, 900);
+  const targetFatG = optInt("targetFatG", 20, 300);
+  const targetCardioMinPerWeek = clamp(Math.round(num(form.get("targetCardioMinPerWeek"), 120)), 0, 1200);
+  const contextNotes = str(form.get("contextNotes")).slice(0, 1000) || null;
+
+  const db = await getDb();
+  const payload = {
+    goalType,
+    targetWeightKg,
+    weeklyRateKg,
+    targetKcalMode,
+    targetDailyKcal,
+    targetProteinG,
+    targetCarbsG,
+    targetFatG,
+    targetCardioMinPerWeek,
+    contextNotes,
+    updatedAt: new Date(),
+  };
+  await db
+    .insert(s.userGoals)
+    .values({ userId: user.id, ...payload })
+    .onConflictDoUpdate({ target: s.userGoals.userId, set: payload });
+
+  updateTag(cacheTags.goals(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export async function logBodyWeight(_: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const weightKg = clamp(Math.round(num(form.get("weightKg"), NaN) * 10) / 10, 30, 250);
+  if (!Number.isFinite(weightKg)) return { error: "Introduce un peso válido (30–250 kg)" };
+  const rawDate = str(form.get("date"));
+  const today = todayISO(new Date(), user.reminderTimeZone);
+  const date = isValidISODate(rawDate) && rawDate <= today ? rawDate : today;
+  const db = await getDb();
+  await db
+    .insert(s.bodyWeightLogs)
+    .values({ userId: user.id, date, weightKg })
+    .onConflictDoUpdate({ target: [s.bodyWeightLogs.userId, s.bodyWeightLogs.date], set: { weightKg } });
+  if (date === today) {
+    await db.update(s.users).set({ bodyWeightKg: weightKg }).where(eq(s.users.id, user.id));
+    updateTag(cacheTags.userProfile(user.id));
+  }
+  updateTag(cacheTags.goals(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export async function saveGeminiConfig(_: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const rawKey = str(form.get("apiKey"));
+  const model = str(form.get("model")) || DEFAULT_GEMINI_MODEL;
+  const db = await getDb();
+
+  const [existing] = await db.select().from(s.userAiConfigs).where(eq(s.userAiConfigs.userId, user.id));
+  if (!rawKey && !existing) {
+    return { error: "Pega tu API Key de Google AI Studio para conectar Gemini" };
+  }
+
+  try {
+    if (rawKey) {
+      await verifyGeminiConnection(rawKey, model);
+      const encryptedApiKey = encryptSecret(rawKey);
+      const keyHint = maskApiKey(rawKey);
+      const now = new Date();
+      await db
+        .insert(s.userAiConfigs)
+        .values({
+          userId: user.id,
+          provider: "gemini",
+          encryptedApiKey,
+          keyVersion: 1,
+          keyHint,
+          model,
+          lastVerifiedAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: s.userAiConfigs.userId,
+          set: {
+            provider: "gemini",
+            encryptedApiKey,
+            keyHint,
+            model,
+            lastVerifiedAt: now,
+            updatedAt: now,
+          },
+        });
+    } else if (existing) {
+      await db
+        .update(s.userAiConfigs)
+        .set({ model, updatedAt: new Date() })
+        .where(eq(s.userAiConfigs.userId, user.id));
+      // Verifica que el nuevo modelo funciona con la clave ya guardada
+      const resolved = await resolveUserModel(user.id, "chat");
+      const { generateText } = await import("ai");
+      await generateText({ model: resolved.model, prompt: "Responde solo OK", maxOutputTokens: 8 });
+      await db
+        .update(s.userAiConfigs)
+        .set({ lastVerifiedAt: new Date() })
+        .where(eq(s.userAiConfigs.userId, user.id));
+    }
+  } catch (err) {
+    return { error: formatAiError(err).message };
+  }
+
+  updateTag(cacheTags.aiConfig(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export async function disconnectGeminiConfig() {
+  const user = await requireUser();
+  const db = await getDb();
+  await db.delete(s.userAiConfigs).where(eq(s.userAiConfigs.userId, user.id));
+  updateTag(cacheTags.aiConfig(user.id));
+  refresh();
+}
+
+/* ───────────── Comidas y Macros ───────────── */
+
+export async function syncIntakeFromMealsDb(db: DB, userId: number, date: string) {
+  const rows = await db
+    .select({
+      kcal: s.mealLogs.kcal,
+      proteinG: s.mealLogs.proteinG,
+      carbsG: s.mealLogs.carbsG,
+      fatG: s.mealLogs.fatG,
+    })
+    .from(s.mealLogs)
+    .where(and(eq(s.mealLogs.userId, userId), eq(s.mealLogs.date, date)));
+
+  if (rows.length > 0) {
+    const sum = summarizeDailyMeals(rows);
+    await db
+      .insert(s.intakeLogs)
+      .values({
+        userId,
+        date,
+        kcal: sum.kcal,
+        proteinG: sum.proteinG,
+        carbsG: sum.carbsG,
+        fatG: sum.fatG,
+        source: "meals",
+      })
+      .onConflictDoUpdate({
+        target: [s.intakeLogs.userId, s.intakeLogs.date],
+        set: {
+          kcal: sum.kcal,
+          proteinG: sum.proteinG,
+          carbsG: sum.carbsG,
+          fatG: sum.fatG,
+          source: "meals",
+        },
+      });
+  } else {
+    await db
+      .delete(s.intakeLogs)
+      .where(and(eq(s.intakeLogs.userId, userId), eq(s.intakeLogs.date, date), eq(s.intakeLogs.source, "meals")));
+  }
+}
+
+export type SaveMealPayload = {
+  date: string;
+  mealType: string;
+  title: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  items?: s.MealItemEntry[];
+  source?: "photo_ai" | "text_ai" | "favorite" | "manual";
+  aiConfidence?: string | null;
+  aiNotes?: string | null;
+  userContext?: string | null;
+  isFavorite?: boolean;
+};
+
+export async function saveMealLog(payload: SaveMealPayload): Promise<{ ok: boolean; error?: string }> {
+  const user = await requireUser();
+  const today = todayISO(new Date(), user.reminderTimeZone);
+  const date = isValidISODate(payload.date) ? payload.date : today;
+  const mealType = isMealType(payload.mealType) ? payload.mealType : "lunch";
+  const title = (payload.title ?? "").trim().slice(0, 140);
+  if (!title) return { ok: false, error: "Ponle un nombre a la comida" };
+
+  const kcal = clamp(Math.round(Number(payload.kcal) || 0), 0, 10000);
+  const proteinG = clamp(Math.round((Number(payload.proteinG) || 0) * 10) / 10, 0, 600);
+  const carbsG = clamp(Math.round((Number(payload.carbsG) || 0) * 10) / 10, 0, 1200);
+  const fatG = clamp(Math.round((Number(payload.fatG) || 0) * 10) / 10, 0, 600);
+  const items = Array.isArray(payload.items)
+    ? payload.items.slice(0, 20).map((it) => ({
+        name: String(it.name ?? "").trim().slice(0, 100) || "Alimento",
+        grams: clamp(Math.round(Number(it.grams) || 0), 0, 5000),
+        kcal: clamp(Math.round(Number(it.kcal) || 0), 0, 5000),
+        proteinG: clamp(Math.round((Number(it.proteinG) || 0) * 10) / 10, 0, 400),
+        carbsG: clamp(Math.round((Number(it.carbsG) || 0) * 10) / 10, 0, 800),
+        fatG: clamp(Math.round((Number(it.fatG) || 0) * 10) / 10, 0, 400),
+      }))
+    : [];
+
+  const db = await getDb();
+  await db.insert(s.mealLogs).values({
+    userId: user.id,
+    date,
+    mealType,
+    title,
+    kcal,
+    proteinG,
+    carbsG,
+    fatG,
+    itemsJson: items,
+    source: payload.source ?? "manual",
+    aiConfidence: payload.aiConfidence ?? null,
+    aiNotes: payload.aiNotes?.slice(0, 500) ?? null,
+    userContext: payload.userContext?.slice(0, 500) ?? null,
+    isFavorite: Boolean(payload.isFavorite),
+  });
+
+  await syncIntakeFromMealsDb(db, user.id, date);
+  updateTag(cacheTags.meals(user.id));
+  updateTag(cacheTags.energy(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteMealLog(mealId: number) {
+  const user = await requireUser();
+  const db = await getDb();
+  const [row] = await db
+    .select({ id: s.mealLogs.id, date: s.mealLogs.date })
+    .from(s.mealLogs)
+    .where(and(eq(s.mealLogs.id, mealId), eq(s.mealLogs.userId, user.id)));
+  if (!row) return;
+  await db.delete(s.mealLogs).where(eq(s.mealLogs.id, mealId));
+  await syncIntakeFromMealsDb(db, user.id, row.date);
+  updateTag(cacheTags.meals(user.id));
+  updateTag(cacheTags.energy(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+}
+
+export async function toggleMealFavorite(mealId: number) {
+  const user = await requireUser();
+  const db = await getDb();
+  const [row] = await db
+    .select({ id: s.mealLogs.id, isFavorite: s.mealLogs.isFavorite })
+    .from(s.mealLogs)
+    .where(and(eq(s.mealLogs.id, mealId), eq(s.mealLogs.userId, user.id)));
+  if (!row) return;
+  await db.update(s.mealLogs).set({ isFavorite: !row.isFavorite }).where(eq(s.mealLogs.id, mealId));
+  updateTag(cacheTags.meals(user.id));
+  refresh();
+}
+
+export async function addFavoriteMealToDate(favoriteId: number, date: string, mealType?: string) {
+  const user = await requireUser();
+  const db = await getDb();
+  const [fav] = await db
+    .select()
+    .from(s.mealLogs)
+    .where(and(eq(s.mealLogs.id, favoriteId), eq(s.mealLogs.userId, user.id)));
+  if (!fav) return;
+  const today = todayISO(new Date(), user.reminderTimeZone);
+  const targetDate = isValidISODate(date) ? date : today;
+  await db.insert(s.mealLogs).values({
+    userId: user.id,
+    date: targetDate,
+    mealType: mealType && isMealType(mealType) ? mealType : fav.mealType,
+    title: fav.title,
+    kcal: fav.kcal,
+    proteinG: fav.proteinG,
+    carbsG: fav.carbsG,
+    fatG: fav.fatG,
+    itemsJson: fav.itemsJson,
+    source: "favorite",
+    isFavorite: false,
+  });
+  await syncIntakeFromMealsDb(db, user.id, targetDate);
+  updateTag(cacheTags.meals(user.id));
+  updateTag(cacheTags.energy(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+}
+
+/* ───────────── Acciones confirmadas del Coach ───────────── */
+
+export async function applyCoachAction(
+  action: CoachActionPayload,
+  insightId?: number,
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const user = await requireUser();
+  const db = await getDb();
+
+  if (action.type === "increase_routine_weight") {
+    const [routine] = await db
+      .select({ id: s.routines.id, name: s.routines.name })
+      .from(s.routines)
+      .where(and(eq(s.routines.id, action.routineId), eq(s.routines.userId, user.id)));
+    if (!routine) return { ok: false, error: "Rutina no encontrada" };
+
+    const nextW = clamp(Math.round(Number(action.nextWeightKg) * 100) / 100, 0.5, 1000);
+    const reRows = await db
+      .select({ id: s.routineExercises.id })
+      .from(s.routineExercises)
+      .where(and(eq(s.routineExercises.routineId, routine.id), eq(s.routineExercises.exerciseId, action.exerciseId)));
+
+    if (!reRows.length) return { ok: false, error: "Ese ejercicio ya no está en la rutina" };
+
+    await db
+      .update(s.routineSets)
+      .set({ weightKg: nextW })
+      .where(inArray(s.routineSets.routineExerciseId, reRows.map((r) => r.id)));
+
+    updateTag(cacheTags.routine(routine.id));
+    updateTag(cacheTags.routines(user.id));
+  } else if (action.type === "add_plan_cardio") {
+    const [plan] = await db
+      .select()
+      .from(s.plans)
+      .where(and(eq(s.plans.userId, user.id), eq(s.plans.isActive, true)))
+      .limit(1);
+    if (!plan) return { ok: false, error: "Primero crea un plan semanal activo en Plan" };
+
+    const wd = clamp(Math.round(action.weekday), 1, 7);
+    const actType = ACTIVITY_TYPES[action.activityType] ? action.activityType : "walking";
+    const [existingCell] = await db
+      .select()
+      .from(s.planDays)
+      .where(and(eq(s.planDays.planId, plan.id), eq(s.planDays.weekIndex, 0), eq(s.planDays.weekday, wd)));
+
+    if (!existingCell || existingCell.kind === "rest") {
+      await db
+        .insert(s.planDays)
+        .values({
+          planId: plan.id,
+          weekIndex: 0,
+          weekday: wd,
+          kind: "activity",
+          activityType: actType,
+          extraActivities: [],
+        })
+        .onConflictDoUpdate({
+          target: [s.planDays.planId, s.planDays.weekIndex, s.planDays.weekday],
+          set: { kind: "activity", activityType: actType },
+        });
+    } else {
+      const extras = [...new Set([...existingCell.extraActivities, actType])].slice(0, 4);
+      await db
+        .update(s.planDays)
+        .set({ extraActivities: extras })
+        .where(eq(s.planDays.id, existingCell.id));
+    }
+
+    updateTag(cacheTags.plan(user.id));
+    updateTag(cacheTags.calendar(user.id));
+  } else if (action.type === "update_daily_kcal_target") {
+    const kcal = clamp(Math.round(action.targetDailyKcal), 1200, 6000);
+    await db
+      .insert(s.userGoals)
+      .values({ userId: user.id, targetKcalMode: "manual", targetDailyKcal: kcal, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: s.userGoals.userId,
+        set: { targetKcalMode: "manual", targetDailyKcal: kcal, updatedAt: new Date() },
+      });
+    updateTag(cacheTags.goals(user.id));
+  } else {
+    return { ok: false, error: "Acción no reconocida" };
+  }
+
+  if (insightId) {
+    await db
+      .update(s.coachInsights)
+      .set({ status: "applied" })
+      .where(and(eq(s.coachInsights.id, insightId), eq(s.coachInsights.userId, user.id)));
+  }
+
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true, message: "Cambio aplicado ✓" };
+}
+
+export async function dismissCoachInsight(insightId: number) {
+  const user = await requireUser();
+  const db = await getDb();
+  await db
+    .update(s.coachInsights)
+    .set({ status: "dismissed" })
+    .where(and(eq(s.coachInsights.id, insightId), eq(s.coachInsights.userId, user.id)));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+}
+
+export async function clearCoachChat() {
+  const user = await requireUser();
+  const db = await getDb();
+  await db.delete(s.coachConversations).where(eq(s.coachConversations.userId, user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
 }

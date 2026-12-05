@@ -55,6 +55,7 @@ export function EnergyBalance({
   // Veredicto sobre el periodo actual (hoy / esta semana / este mes), en media diaria.
   const avgBalance = cur && cur.balance !== null && cur.intakeDays ? cur.balance / cur.intakeDays : null;
   const avgBurned = cur ? cur.burned / Math.max(1, cur.days) : 0;
+  const avgProtein = cur && cur.proteinG !== null && cur.proteinDays > 0 ? Math.round(cur.proteinG / cur.proteinDays) : null;
   const verdict = energyVerdict(avgBalance);
   const todayLog = days.find((d) => d.date === today)?.intake ?? null;
 
@@ -119,8 +120,9 @@ export function EnergyBalance({
       <div className={cx("rounded-xl border p-3", TONE[verdict.tone])}>
         <p className="text-sm font-semibold">{verdict.title}</p>
         <p className="text-sm text-muted">{verdict.text}</p>
-        <p className="mt-1 text-xs text-muted">
+        <p className="mt-1 text-xs text-muted tabular">
           {p.unit} · gasto medio {fmt(avgBurned)} kcal/día
+          {avgProtein !== null && <> · proteína media {avgProtein} g/día</>}
         </p>
       </div>
 

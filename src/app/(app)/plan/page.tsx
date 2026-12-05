@@ -43,6 +43,14 @@ export default async function PlanPage() {
             {routines.length === 0 && <> Primero <Link className="font-semibold text-accent-text hover:underline" href="/rutinas">crea rutinas</Link>.</>}
           </>
         }
+        action={
+          <Link
+            href="/coach?q=Revisa%20mi%20plan%20semanal%2C%20volumen%20muscular%20y%20cardio"
+            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-accent-soft px-3 text-xs font-bold text-accent-ink transition hover:brightness-95"
+          >
+            ✨ Revisar con Coach
+          </Link>
+        }
       />
       <Suspense fallback={<div className="h-96 animate-pulse rounded-2xl bg-card-2" />}>
         <PlanEditorSection plan={plan} routines={routines} />

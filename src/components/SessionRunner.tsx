@@ -2,12 +2,25 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { addExercisesToSession, deleteWorkout, finishWorkout, removeSessionExercise, saveSessionExerciseNotes, saveSessionSets } from "@/app/actions";
+import { addExercisesToSession, deleteWorkout, finishWorkout, removeSessionExercise, saveSessionExerciseNotes, saveSessionExerciseRir, saveSessionSets } from "@/app/actions";
 import type { SessionDetail } from "@/lib/data";
+import { RIR_OPTIONS, rirLabel } from "@/lib/goals";
 import { INTENSITIES, type Intensity } from "@/lib/kcal";
 import { equipmentLabel, exerciseImage, muscleLabel } from "@/lib/labels";
 import { isRedirectError, withBackParams } from "@/lib/navigation";
-import { clearExerciseNotes, clearFinish, clearSets, pendingExerciseNotes, pendingFinish, pendingSets, queueExerciseNotes, queueSets } from "@/lib/offline-queue";
+import {
+  clearExerciseNotes,
+  clearExerciseRir,
+  clearFinish,
+  clearSets,
+  pendingExerciseNotes,
+  pendingExerciseRir,
+  pendingFinish,
+  pendingSets,
+  queueExerciseNotes,
+  queueExerciseRir,
+  queueSets,
+} from "@/lib/offline-queue";
 import {
   EMPTY_PAUSE,
   clearPauseState,
@@ -87,6 +100,13 @@ async function syncSession(sessionId: number, exerciseIds: number[]) {
       const res = await saveSessionExerciseNotes(id, pn);
       if ((res && "missing" in res) || pendingExerciseNotes(id) === pn) {
         clearExerciseNotes(id);
+      }
+    }
+    const pr = pendingExerciseRir(id);
+    if (pr !== null) {
+      const res = await saveSessionExerciseRir(id, pr.value);
+      if ((res && "missing" in res) || pendingExerciseRir(id)?.value === pr.value) {
+        clearExerciseRir(id);
       }
     }
   }
@@ -925,6 +945,7 @@ function SessionExerciseCard({
 }) {
   const [sets, setSets] = useState<EditableSet[]>(ex.sets);
   const [notes, setNotes] = useState(ex.notes ?? "");
+  const [rirLevel, setRirLevel] = useState<string | null>(ex.rirLevel ?? null);
   const { schedule, cancel, status } = useDebouncedSave(async (v: EditableSet[]) => {
     const res = await saveSessionSets(ex.id, v);
     if ((res && "missing" in res) || JSON.stringify(pendingSets(ex.id)) === JSON.stringify(v)) {
@@ -941,14 +962,25 @@ function SessionExerciseCard({
       clearExerciseNotes(ex.id);
     }
   }, 500);
+  const {
+    schedule: scheduleRir,
+    cancel: cancelRir,
+    status: rirStatus,
+  } = useDebouncedSave(async (v: string | null) => {
+    const res = await saveSessionExerciseRir(ex.id, v);
+    if ((res && "missing" in res) || pendingExerciseRir(ex.id)?.value === v) {
+      clearExerciseRir(ex.id);
+    }
+  }, 300);
 
   useEffect(
     () =>
       registerCancel(ex.id, () => {
         cancel();
         cancelNotes();
+        cancelRir();
       }),
-    [ex.id, cancel, cancelNotes, registerCancel],
+    [ex.id, cancel, cancelNotes, cancelRir, registerCancel],
   );
 
   const onSetsRef = useRef(onSets);
@@ -967,6 +999,10 @@ function SessionExerciseCard({
     const pn = pendingExerciseNotes(ex.id);
     if (pn !== null) {
       setNotes(pn);
+    }
+    const pr = pendingExerciseRir(ex.id);
+    if (pr !== null) {
+      setRirLevel(pr.value);
     }
   }, [ex.id]);
 
@@ -997,6 +1033,7 @@ function SessionExerciseCard({
           <span className="block truncate text-[13px] text-muted">
             {done > 0 || allDone ? `${done}/${total} series` : `${total} series`}
             {progress.volume > 0 && <> · {fmtKg(progress.volume)}</>}
+            {rirLabel(rirLevel) && <> · {rirLabel(rirLevel)}</>}
             {isNext && !allDone && done === 0 && <> · siguiente</>}
           </span>
         </span>
@@ -1087,6 +1124,38 @@ function SessionExerciseCard({
           onSets(next, true);
         }}
       />
+
+      <div className="mt-3 rounded-2xl border border-line bg-surface p-2.5">
+        <div className="mb-1.5 flex items-center justify-between px-0.5">
+          <span className="text-[11px] font-bold tracking-[0.06em] text-muted uppercase">Sensación al terminar (RIR)</span>
+          {rirStatus === "error" && <span className="text-[11px] text-danger">Guardado en el móvil</span>}
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {RIR_OPTIONS.map((opt) => {
+            const selected = rirLevel === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  const next = selected ? null : opt.id;
+                  setRirLevel(next);
+                  queueExerciseRir(ex.id, next);
+                  scheduleRir(next);
+                }}
+                className={cx(
+                  "flex h-11 cursor-pointer flex-col items-center justify-center rounded-xl border text-center leading-tight transition active:scale-[.98]",
+                  selected ? opt.activeCls : "border-line bg-card text-muted hover:border-accent/40 hover:text-fg",
+                )}
+              >
+                <span className="text-xs font-semibold">{opt.short}</span>
+                <span className="text-[10px] opacity-80">{opt.sub}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </section>
   );
 }

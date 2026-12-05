@@ -12,10 +12,13 @@ import { StartWorkoutButton } from "@/components/StartWorkoutButton";
 import { TodayPlanPanel, TodayPlanProvider, TodayPlanTrigger } from "@/components/TodayPlanOverride";
 import { Card, LinkButton, cx } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { getCalendar, getOpenSession, getRoutine, listRoutineOptions } from "@/lib/data";
+import { listStoredCoachInsights } from "@/lib/coach-snapshot";
+import { getCalendar, getOpenSession, getRoutine, getUserGoals, listMealsForDate, listRoutineOptions } from "@/lib/data";
 import { startOfWeek, todayISO } from "@/lib/dates";
+import { computeNutritionTargets, isGoalType } from "@/lib/goals";
 import { activityLabel } from "@/lib/kcal";
 import { MONTHS, WEEKDAYS, WEEKDAYS_SHORT } from "@/lib/labels";
+import { summarizeDailyMeals } from "@/lib/meals";
 import { withBackParams } from "@/lib/navigation";
 import { weekLetter } from "@/lib/schedule";
 import { dayDone, summarizeDays } from "@/lib/week";
@@ -138,11 +141,24 @@ async function TodayContent() {
   const user = await requireUser();
   await io();
   const today = todayISO();
-  const [calendar, open, routineOptions] = await Promise.all([
+  const [calendar, open, routineOptions, todayMeals, goalRow, coachCards] = await Promise.all([
     getCalendar(user.id, startOfWeek(today), 8),
     getOpenSession(user.id),
     listRoutineOptions(user.id),
+    listMealsForDate(user.id, today),
+    getUserGoals(user.id),
+    listStoredCoachInsights(user.id),
   ]);
+  const topInsight = coachCards[0] ?? null;
+  const mealSum = summarizeDailyMeals(todayMeals);
+  const targets = computeNutritionTargets({
+    sex: user.sex,
+    age: user.birthYear ? Number(today.slice(0, 4)) - user.birthYear : null,
+    heightCm: user.heightCm,
+    weightKg: user.bodyWeightKg,
+    goal: goalRow ? { ...goalRow, goalType: isGoalType(goalRow.goalType) ? goalRow.goalType : "recomp" } : null,
+  });
+  const proteinPct = Math.min(100, Math.round((mealSum.proteinG / Math.max(1, targets.proteinG)) * 100));
   const week = calendar.slice(0, 7);
   const day = week.find((d) => d.date === today)!;
   const routine = day.planned.kind === "workout" && day.planned.routineId ? await getRoutine(user.id, day.planned.routineId) : null;
@@ -331,6 +347,46 @@ async function TodayContent() {
           </div>
         </div>
       </div>
+
+      {/* Resumen compacto de Comidas y Proteína de hoy */}
+      <section aria-label="Comidas de hoy" className="rounded-3xl border border-line bg-surface px-4 py-3.5 md:px-[18px] md:py-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-[17px] font-bold">Comidas de hoy</h2>
+            <p className="text-xs text-muted tabular">
+              {mealSum.count > 0
+                ? `${mealSum.kcal.toLocaleString("es-ES")} / ${targets.targetDailyKcal.toLocaleString("es-ES")} kcal · Proteína ${mealSum.proteinG}/${targets.proteinG} g`
+                : `Meta ${targets.targetDailyKcal.toLocaleString("es-ES")} kcal · ${targets.proteinG} g proteína`}
+            </p>
+          </div>
+          <Link
+            href="/comidas"
+            prefetch={true}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-accent px-3.5 text-xs font-bold text-accent-fg transition hover:brightness-110"
+          >
+            📸 Registrar
+          </Link>
+        </div>
+        <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-card-2">
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{ width: `${proteinPct}%`, background: "var(--series-2)" }}
+          />
+        </div>
+      </section>
+
+      {topInsight && (
+        <Link href="/coach" className="block">
+          <section className="flex items-center justify-between gap-3 rounded-3xl border border-accent/30 bg-accent-soft px-4 py-3 text-accent-ink transition hover:border-accent">
+            <div className="min-w-0">
+              <span className="block text-[10px] font-bold tracking-wider uppercase opacity-75">✨ Consejo de tu Coach</span>
+              <p className="truncate font-display text-sm font-bold">{topInsight.title}</p>
+              <p className="line-clamp-1 text-xs opacity-90">{topInsight.body}</p>
+            </div>
+            <span className="shrink-0 text-sm font-bold">→</span>
+          </section>
+        </Link>
+      )}
 
       <section aria-label="Plan de la semana" className="space-y-2.5 rounded-3xl border border-line bg-surface px-4 py-3 md:space-y-3.5 md:px-[18px] md:py-4">
         <div className="flex items-baseline justify-between">

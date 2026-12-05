@@ -57,6 +57,7 @@ export type ReminderCheckInput = {
   reminderLastSentDate: string | null;
   hasActivityOrWorkoutToday: boolean;
   hasIntakeToday: boolean;
+  proteinShortfallG?: number;
 };
 
 export type ReminderDecision = {
@@ -64,6 +65,7 @@ export type ReminderDecision = {
   today: string;
   missingIntake: boolean;
   missingActivity: boolean;
+  missingProteinG?: number;
 };
 
 /**
@@ -72,34 +74,39 @@ export type ReminderDecision = {
  * - el recordatorio está activo,
  * - coincide la hora local configurada,
  * - aún no se ha enviado hoy,
- * - y falta registrar kcal comidas o alguna actividad/entreno hoy.
+ * - y falta registrar kcal comidas, alguna actividad/entreno hoy, o faltan ≥30 g de proteína.
  */
 export function shouldSendDailyReminder(input: ReminderCheckInput): ReminderDecision {
   const { date: today, hour } = localHourAndDate(input.now, input.reminderTimeZone);
   const missingIntake = !input.hasIntakeToday;
   const missingActivity = !input.hasActivityOrWorkoutToday;
+  const missingProteinG =
+    input.hasIntakeToday && (input.proteinShortfallG ?? 0) >= 30 ? Math.round(input.proteinShortfallG!) : 0;
+  const extra = missingProteinG > 0 ? { missingProteinG } : {};
 
   if (!input.reminderEnabled) {
-    return { shouldSend: false, today, missingIntake, missingActivity };
+    return { shouldSend: false, today, missingIntake, missingActivity, ...extra };
   }
   if (hour !== input.reminderHour) {
-    return { shouldSend: false, today, missingIntake, missingActivity };
+    return { shouldSend: false, today, missingIntake, missingActivity, ...extra };
   }
   if (input.reminderLastSentDate === today) {
+    return { shouldSend: false, today, missingIntake, missingActivity, ...extra };
+  }
+  if (!missingIntake && !missingActivity && missingProteinG === 0) {
     return { shouldSend: false, today, missingIntake, missingActivity };
   }
-  if (!missingIntake && !missingActivity) {
-    return { shouldSend: false, today, missingIntake, missingActivity };
-  }
-  return { shouldSend: true, today, missingIntake, missingActivity };
+  return { shouldSend: true, today, missingIntake, missingActivity, ...extra };
 }
 
 export function buildReminderPayload({
   missingIntake,
   missingActivity,
+  missingProteinG = 0,
 }: {
   missingIntake: boolean;
   missingActivity: boolean;
+  missingProteinG?: number;
 }): PushPayload {
   if (missingIntake && missingActivity) {
     return {
@@ -114,6 +121,14 @@ export function buildReminderPayload({
       title: "Te faltan las kcal de hoy",
       body: "Añade las kcal comidas para cerrar el balance de hoy.",
       url: "/cierre",
+      tag: "daily-reminder",
+    };
+  }
+  if (!missingActivity && missingProteinG >= 30) {
+    return {
+      title: `Te faltan ~${missingProteinG} g de proteína hoy`,
+      body: "Aún estás a tiempo de cuadrar tu objetivo proteico antes de cerrar el día.",
+      url: "/comidas",
       tag: "daily-reminder",
     };
   }

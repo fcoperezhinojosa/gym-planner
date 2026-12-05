@@ -13,4 +13,8 @@ export const cacheTags = {
   activities: (userId: number) => `activities:${userId}`,
   energy: (userId: number) => `energy:${userId}`,
   tokens: (userId: number) => `tokens:${userId}`,
+  goals: (userId: number) => `goals:${userId}`,
+  aiConfig: (userId: number) => `ai-config:${userId}`,
+  meals: (userId: number) => `meals:${userId}`,
+  coach: (userId: number) => `coach:${userId}`,
 } as const;

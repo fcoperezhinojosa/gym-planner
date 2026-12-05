@@ -16,6 +16,13 @@ import {
   searchExercises,
   updateRoutineApi,
 } from "./api-core";
+import { and, eq } from "drizzle-orm";
+import { revalidateTag } from "next/cache";
+import { getDb, schema as s } from "@/db";
+import { cacheTags } from "./cache-tags";
+import { listMealsForDate } from "./data";
+import { isValidISODate, todayISO } from "./dates";
+import { isMealType, summarizeDailyMeals } from "./meals";
 import type { ApiPrincipal } from "./api-tokens";
 
 type Args = Record<string, unknown>;
@@ -231,6 +238,76 @@ export const TOOLS: Tool[] = [
     },
     write: true,
     run: (a, { principal }) => setPlanDayApi(principal.user.id, a),
+  },
+  {
+    name: "get_nutrition_day",
+    description: "Comidas registradas, calorías y macros (proteínas, carbohidratos y grasas) de una fecha.",
+    inputSchema: {
+      type: "object",
+      properties: { date: { type: "string", description: "AAAA-MM-DD. Por defecto, hoy." } },
+    },
+    write: false,
+    run: async (a, { principal }) => {
+      const date = str(a.date) && isValidISODate(str(a.date)!) ? str(a.date)! : todayISO();
+      const meals = await listMealsForDate(principal.user.id, date);
+      return { date, totals: summarizeDailyMeals(meals), meals };
+    },
+  },
+  {
+    name: "log_meal",
+    description: "Registra una comida con sus calorías y macros en el diario nutricional del usuario.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "AAAA-MM-DD. Por defecto, hoy." },
+        mealType: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] },
+        title: { type: "string" },
+        kcal: { type: "integer", minimum: 0 },
+        proteinG: { type: "number", minimum: 0 },
+        carbsG: { type: "number", minimum: 0 },
+        fatG: { type: "number", minimum: 0 },
+      },
+      required: ["title", "kcal"],
+    },
+    write: true,
+    run: async (a, { principal }) => {
+      const date = str(a.date) && isValidISODate(str(a.date)!) ? str(a.date)! : todayISO();
+      const title = str(a.title)?.slice(0, 140);
+      if (!title) throw new ApiError(400, "title es obligatorio");
+      const mealType = isMealType(a.mealType) ? a.mealType : "lunch";
+      const kcal = Math.max(0, Math.round(numOf(a.kcal) ?? 0));
+      const proteinG = Math.max(0, Math.round((numOf(a.proteinG) ?? 0) * 10) / 10);
+      const carbsG = Math.max(0, Math.round((numOf(a.carbsG) ?? 0) * 10) / 10);
+      const fatG = Math.max(0, Math.round((numOf(a.fatG) ?? 0) * 10) / 10);
+      const db = await getDb();
+      await db.insert(s.mealLogs).values({
+        userId: principal.user.id,
+        date,
+        mealType,
+        title,
+        kcal,
+        proteinG,
+        carbsG,
+        fatG,
+        source: "text_ai",
+      });
+      const rows = await db
+        .select({ kcal: s.mealLogs.kcal, proteinG: s.mealLogs.proteinG, carbsG: s.mealLogs.carbsG, fatG: s.mealLogs.fatG })
+        .from(s.mealLogs)
+        .where(and(eq(s.mealLogs.userId, principal.user.id), eq(s.mealLogs.date, date)));
+      const sum = summarizeDailyMeals(rows);
+      await db
+        .insert(s.intakeLogs)
+        .values({ userId: principal.user.id, date, kcal: sum.kcal, proteinG: sum.proteinG, carbsG: sum.carbsG, fatG: sum.fatG, source: "meals" })
+        .onConflictDoUpdate({
+          target: [s.intakeLogs.userId, s.intakeLogs.date],
+          set: { kcal: sum.kcal, proteinG: sum.proteinG, carbsG: sum.carbsG, fatG: sum.fatG, source: "meals" },
+        });
+      revalidateTag(cacheTags.meals(principal.user.id), "max");
+      revalidateTag(cacheTags.energy(principal.user.id), "max");
+      revalidateTag(cacheTags.coach(principal.user.id), "max");
+      return { ok: true, date, totals: sum };
+    },
   },
 ];
 

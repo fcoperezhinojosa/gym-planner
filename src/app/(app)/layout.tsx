@@ -35,6 +35,11 @@ async function NativeDailyReminderSyncServer() {
   );
 }
 
+async function NavWithUser() {
+  const user = await getCurrentUser();
+  return <Nav userName={user?.name} />;
+}
+
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="min-h-dvh md:pl-56">
@@ -43,11 +48,11 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <NativeDailyReminderBridge />
         <NativeDailyReminderSyncServer />
       </Suspense>
-      <Suspense>
-        <Nav />
+      <Suspense fallback={<div className="h-12 md:h-16" />}>
+        <NavWithUser />
       </Suspense>
       <AppUpdateBanner />
-      <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-10">{children}</main>
+      <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-3 md:px-8 md:pb-12 md:pt-4">{children}</main>
     </div>
   );
 }

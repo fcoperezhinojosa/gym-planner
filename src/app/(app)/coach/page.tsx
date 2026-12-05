@@ -1,0 +1,65 @@
+import type { Metadata } from "next";
+import type { UIMessage } from "ai";
+import { Suspense } from "react";
+import { io } from "next/cache";
+import Link from "next/link";
+import { CoachHub } from "@/components/CoachHub";
+import { PageHeader } from "@/components/ui";
+import { getUserAiPublicConfig } from "@/lib/ai/provider";
+import { requireUser } from "@/lib/auth";
+import { buildAthleteSnapshot, getLatestCoachConversation, listStoredCoachInsights } from "@/lib/coach-snapshot";
+import CoachLoading from "./loading";
+
+export const metadata: Metadata = { title: "Coach" };
+
+async function CoachContent({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const user = await requireUser();
+  await io();
+  const params = await searchParams;
+
+  const [aiConfig, snapshot, storedAiInsights, conv] = await Promise.all([
+    getUserAiPublicConfig(user.id),
+    buildAthleteSnapshot(user),
+    listStoredCoachInsights(user.id),
+    getLatestCoachConversation(user.id),
+  ]);
+
+  const combinedInsights = storedAiInsights.length > 0 ? storedAiInsights : snapshot.deterministicInsights;
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Coach"
+        subtitle="Guía personalizada sobre tu entrenamiento, RIR y nutrición"
+        action={
+          <Link href="/perfil" className="text-xs font-semibold text-accent-text hover:underline">
+            Objetivos →
+          </Link>
+        }
+      />
+
+      <CoachHub
+        aiConnected={aiConfig.connected}
+        modelId={aiConfig.model}
+        initialInsights={combinedInsights}
+        initialMessages={conv.messages as UIMessage[]}
+        initialPrompt={params.q ?? null}
+        quickStats={{
+          goalLabel: snapshot.targets.goalLabel,
+          cardioMinThisWeek: snapshot.training.cardioMinThisWeek,
+          targetCardioMin: snapshot.targets.cardioMinPerWeek,
+          todayProteinG: snapshot.nutrition.todayProteinG,
+          targetProteinG: snapshot.targets.proteinG,
+        }}
+      />
+    </div>
+  );
+}
+
+export default function CoachPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  return (
+    <Suspense fallback={<CoachLoading />}>
+      <CoachContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
