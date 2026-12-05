@@ -24,6 +24,7 @@ export type QueuedFinish = {
 
 const SETS = "gym:sets:";
 const EX_NOTES = "gym:ex-notes:";
+const EX_RIR = "gym:ex-rir:";
 const FINISH = "gym:finish:";
 
 function read<T>(key: string): T | null {
@@ -58,6 +59,10 @@ export const clearSets = (seId: number) => remove(SETS + seId);
 export const pendingExerciseNotes = (seId: number) => read<string>(EX_NOTES + seId);
 export const queueExerciseNotes = (seId: number, notes: string) => write(EX_NOTES + seId, notes);
 export const clearExerciseNotes = (seId: number) => remove(EX_NOTES + seId);
+
+export const pendingExerciseRir = (seId: number) => read<{ value: string | null }>(EX_RIR + seId);
+export const queueExerciseRir = (seId: number, value: string | null) => write(EX_RIR + seId, { value });
+export const clearExerciseRir = (seId: number) => remove(EX_RIR + seId);
 
 export const pendingFinish = (sessionId: number) => read<QueuedFinish>(FINISH + sessionId);
 export const queueFinish = (sessionId: number, v: QueuedFinish) => write(FINISH + sessionId, v);

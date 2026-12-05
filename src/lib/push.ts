@@ -149,6 +149,7 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
   const candidateUsers = await db
     .select({
       id: s.users.id,
+      bodyWeightKg: s.users.bodyWeightKg,
       reminderEnabled: s.users.reminderEnabled,
       reminderHour: s.users.reminderHour,
       reminderTimeZone: s.users.reminderTimeZone,
@@ -176,18 +177,28 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
       continue;
     }
 
-    const [todayActivities, todayIntake] = await Promise.all([
+    const [todayActivities, todayIntake, goalRow] = await Promise.all([
       db
         .select({ id: s.activities.id })
         .from(s.activities)
         .where(and(eq(s.activities.userId, user.id), eq(s.activities.date, today)))
         .limit(1),
       db
-        .select({ id: s.intakeLogs.id })
+        .select({ id: s.intakeLogs.id, proteinG: s.intakeLogs.proteinG })
         .from(s.intakeLogs)
         .where(and(eq(s.intakeLogs.userId, user.id), eq(s.intakeLogs.date, today)))
         .limit(1),
+      db
+        .select({ targetProteinG: s.userGoals.targetProteinG })
+        .from(s.userGoals)
+        .where(eq(s.userGoals.userId, user.id))
+        .limit(1),
     ]);
+
+    const targetProtein = goalRow[0]?.targetProteinG ?? Math.round(user.bodyWeightKg * 1.9);
+    const loggedProtein = todayIntake[0]?.proteinG;
+    const proteinShortfallG =
+      loggedProtein !== null && loggedProtein !== undefined ? Math.max(0, targetProtein - loggedProtein) : 0;
 
     const decision = shouldSendDailyReminder({
       now,
@@ -198,6 +209,7 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
       // El gimnasio no oculta el recordatorio de caminar/actividades adicionales.
       hasActivityOrWorkoutToday: todayActivities.length > 0,
       hasIntakeToday: todayIntake.length > 0,
+      proteinShortfallG,
     });
 
     if (!decision.shouldSend) {
@@ -208,6 +220,7 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
     const payload = buildReminderPayload({
       missingIntake: decision.missingIntake,
       missingActivity: decision.missingActivity,
+      missingProteinG: decision.missingProteinG,
     });
 
     const result = await sendPushToUser(user.id, payload);

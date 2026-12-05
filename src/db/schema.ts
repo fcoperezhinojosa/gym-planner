@@ -2,6 +2,7 @@ import {
   boolean,
   date,
   integer,
+  jsonb,
   pgTable,
   real,
   serial,
@@ -193,6 +194,8 @@ export const sessionExercises = pgTable(
     position: integer("position").notNull(),
     restSeconds: integer("rest_seconds").notNull().default(60),
     notes: text("notes"),
+    /** Sensación / RIR del ejercicio: easy (RIR 3+) | ideal (RIR 1–2) | limit (RIR 0) */
+    rirLevel: text("rir_level"),
   },
   (t) => [
     index("session_exercises_session_idx").on(t.sessionId),
@@ -232,7 +235,7 @@ export const activities = pgTable(
   (t) => [index("activities_user_date_idx").on(t.userId, t.date)],
 );
 
-/** kcal consumidas (comida) por día. Una fila por usuario y fecha. */
+/** kcal y macros consumidos por día. Una fila por usuario y fecha. */
 export const intakeLogs = pgTable(
   "intake_logs",
   {
@@ -240,8 +243,145 @@ export const intakeLogs = pgTable(
     userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     date: date("date").notNull(),
     kcal: integer("kcal").notNull(),
+    proteinG: real("protein_g"),
+    carbsG: real("carbs_g"),
+    fatG: real("fat_g"),
+    /** manual | meals */
+    source: text("source").notNull().default("manual"),
   },
   (t) => [uniqueIndex("intake_logs_user_date_idx").on(t.userId, t.date)],
+);
+
+export type MealItemEntry = {
+  name: string;
+  grams: number;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+};
+
+/** Registro individual de comidas (por foto con Gemini, texto, favorito o manual). */
+export const mealLogs = pgTable(
+  "meal_logs",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    loggedAt: timestamp("logged_at", { withTimezone: true }).notNull().defaultNow(),
+    /** breakfast | lunch | dinner | snack */
+    mealType: text("meal_type").notNull().default("lunch"),
+    title: text("title").notNull(),
+    kcal: integer("kcal").notNull(),
+    proteinG: real("protein_g").notNull().default(0),
+    carbsG: real("carbs_g").notNull().default(0),
+    fatG: real("fat_g").notNull().default(0),
+    fiberG: real("fiber_g"),
+    itemsJson: jsonb("items_json").$type<MealItemEntry[]>().notNull().default([]),
+    /** photo_ai | text_ai | favorite | manual */
+    source: text("source").notNull().default("photo_ai"),
+    /** high | medium | low */
+    aiConfidence: text("ai_confidence"),
+    aiNotes: text("ai_notes"),
+    userContext: text("user_context"),
+    isFavorite: boolean("is_favorite").notNull().default(false),
+  },
+  (t) => [
+    index("meal_logs_user_date_idx").on(t.userId, t.date),
+    index("meal_logs_user_fav_idx").on(t.userId, t.isFavorite),
+  ],
+);
+
+/* ───────────── Objetivos, Peso e IA (Coach + Gemini) ───────────── */
+
+export const userGoals = pgTable("user_goals", {
+  userId: integer("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  /** fat_loss | muscle_gain | recomp | strength | maintenance | endurance */
+  goalType: text("goal_type").notNull().default("recomp"),
+  targetWeightKg: real("target_weight_kg"),
+  /** Variación semanal deseada en kg (ej. -0.4 perder grasa, +0.25 ganar músculo, 0 mantener). */
+  weeklyRateKg: real("weekly_rate_kg").notNull().default(0),
+  /** auto | manual */
+  targetKcalMode: text("target_kcal_mode").notNull().default("auto"),
+  targetDailyKcal: integer("target_daily_kcal"),
+  targetProteinG: integer("target_protein_g"),
+  targetCarbsG: integer("target_carbs_g"),
+  targetFatG: integer("target_fat_g"),
+  targetCardioMinPerWeek: integer("target_cardio_min_per_week").notNull().default(120),
+  contextNotes: text("context_notes"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const bodyWeightLogs = pgTable(
+  "body_weight_logs",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    weightKg: real("weight_kg").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("body_weight_logs_user_date_idx").on(t.userId, t.date)],
+);
+
+export const userAiConfigs = pgTable("user_ai_configs", {
+  userId: integer("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull().default("gemini"),
+  encryptedApiKey: text("encrypted_api_key").notNull(),
+  keyVersion: integer("key_version").notNull().default(1),
+  keyHint: text("key_hint").notNull(),
+  model: text("model").notNull().default("gemini-2.5-flash"),
+  visionModel: text("vision_model"),
+  lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const coachInsights = pgTable(
+  "coach_insights",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** overload | cardio | nutrition | protein | muscle_balance | recovery | plan */
+    category: text("category").notNull(),
+    /** good | tip | warn */
+    severity: text("severity").notNull().default("tip"),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    actionType: text("action_type"),
+    actionPayloadJson: jsonb("action_payload_json").$type<Record<string, unknown>>(),
+    /** active | applied | dismissed */
+    status: text("status").notNull().default("active"),
+    /** deterministic | ai */
+    source: text("source").notNull().default("ai"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("coach_insights_user_status_idx").on(t.userId, t.status)],
+);
+
+export const coachConversations = pgTable(
+  "coach_conversations",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull().default("Consulta al Coach"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("coach_conversations_user_idx").on(t.userId)],
+);
+
+export const coachMessages = pgTable(
+  "coach_messages",
+  {
+    id: serial("id").primaryKey(),
+    conversationId: integer("conversation_id")
+      .notNull()
+      .references(() => coachConversations.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    partsJson: jsonb("parts_json").$type<unknown[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("coach_messages_conv_idx").on(t.conversationId)],
 );
 
 /* ───────────── Acceso para IAs / integraciones ───────────── */

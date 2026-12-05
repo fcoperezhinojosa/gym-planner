@@ -43,6 +43,8 @@ export type EnergyDay = {
   other: number;
   /** kcal consumidas registradas ese día; null = sin registro */
   intake: number | null;
+  /** gramos de proteína registrados ese día (opcional) */
+  proteinG?: number | null;
 };
 
 export type Period = "day" | "week" | "month";
@@ -61,6 +63,9 @@ export type EnergyBucket = {
   intakeDays: number;
   /** consumo − gasto en los días con consumo conocido (negativo = déficit) */
   balance: number | null;
+  /** proteína acumulada en días con proteína registrada */
+  proteinG: number | null;
+  proteinDays: number;
 };
 
 function bucketKey(date: string, period: Period) {
@@ -82,7 +87,7 @@ export function aggregateEnergy(days: EnergyDay[], period: Period, base: number,
     const key = bucketKey(d.date, period);
     let b = map.get(key);
     if (!b) {
-      b = { key, label: bucketLabel(key, period), days: 0, base: 0, gym: 0, other: 0, burned: 0, intake: null, intakeDays: 0, balance: null, burnedKnown: 0 };
+      b = { key, label: bucketLabel(key, period), days: 0, base: 0, gym: 0, other: 0, burned: 0, intake: null, intakeDays: 0, balance: null, proteinG: null, proteinDays: 0, burnedKnown: 0 };
       map.set(key, b);
     }
     const burned = base + d.gym + d.other;
@@ -96,6 +101,10 @@ export function aggregateEnergy(days: EnergyDay[], period: Period, base: number,
       b.intake = (b.intake ?? 0) + intake;
       b.intakeDays++;
       b.burnedKnown += burned;
+    }
+    if (d.proteinG !== null && d.proteinG !== undefined) {
+      b.proteinG = (b.proteinG ?? 0) + d.proteinG;
+      b.proteinDays++;
     }
   }
   return [...map.values()].map(({ burnedKnown, ...b }) => ({ ...b, balance: b.intake === null ? null : b.intake - burnedKnown }));

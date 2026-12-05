@@ -418,6 +418,7 @@ export async function getSessionDetail(userId: number, sessionId: number) {
         position: s.sessionExercises.position,
         restSeconds: s.sessionExercises.restSeconds,
         notes: s.sessionExercises.notes,
+        rirLevel: s.sessionExercises.rirLevel,
       },
       info: {
         name: s.exercises.name,
@@ -448,6 +449,7 @@ export async function getSessionDetail(userId: number, sessionId: number) {
     position: number;
     restSeconds: number;
     notes: string | null;
+    rirLevel: string | null;
     name: string;
     nameEs: string | null;
     primaryMuscle: string;
@@ -469,6 +471,7 @@ export async function getSessionDetail(userId: number, sessionId: number) {
         position: row.ex.position,
         restSeconds: row.ex.restSeconds,
         notes: row.ex.notes,
+        rirLevel: row.ex.rirLevel,
         name: info?.nameEs ?? info?.name ?? "",
         nameEs: info?.nameEs ?? null,
         primaryMuscle: info?.primaryMuscle ?? "",
@@ -575,6 +578,7 @@ export async function exerciseHistory(userId: number, exerciseId: string) {
       sessionId: s.workoutSessions.id,
       reps: s.sessionSets.reps,
       weightKg: s.sessionSets.weightKg,
+      rirLevel: s.sessionExercises.rirLevel,
     })
     .from(s.sessionSets)
     .innerJoin(s.sessionExercises, eq(s.sessionExercises.id, s.sessionSets.sessionExerciseId))
@@ -599,11 +603,13 @@ export async function completedSetsInRange(userId: number, from: string, to: str
   return db
     .select({
       date: s.workoutSessions.date,
+      sessionId: s.workoutSessions.id,
       exerciseId: s.sessionExercises.exerciseId,
       exerciseName: sql<string>`coalesce(${s.exercises.nameEs}, ${s.exercises.name})`,
       muscle: s.exercises.primaryMuscle,
       reps: s.sessionSets.reps,
       weightKg: s.sessionSets.weightKg,
+      rirLevel: s.sessionExercises.rirLevel,
     })
     .from(s.sessionSets)
     .innerJoin(s.sessionExercises, eq(s.sessionExercises.id, s.sessionSets.sessionExerciseId))
@@ -626,9 +632,9 @@ function assembleEnergyDays(
   dates: string[],
   sessions: { date: string; kcal: number | null; endedAt?: Date | null }[],
   acts: { date: string; type: string; kcal: number }[],
-  intake: { date: string; kcal: number }[],
+  intake: { date: string; kcal: number; proteinG?: number | null }[],
 ): EnergyDay[] {
-  const byDate = new Map<string, EnergyDay>(dates.map((date) => [date, { date, gym: 0, other: 0, intake: null }]));
+  const byDate = new Map<string, EnergyDay>(dates.map((date) => [date, { date, gym: 0, other: 0, intake: null, proteinG: null }]));
   for (const x of sessions) {
     if (x.endedAt === null) continue;
     const d = byDate.get(x.date);
@@ -642,7 +648,10 @@ function assembleEnergyDays(
   }
   for (const i of intake) {
     const d = byDate.get(i.date);
-    if (d) d.intake = i.kcal;
+    if (d) {
+      d.intake = i.kcal;
+      d.proteinG = i.proteinG ?? null;
+    }
   }
   return [...byDate.values()];
 }
@@ -665,7 +674,7 @@ export async function getEnergyDays(userId: number, from: string, days: number):
       .from(s.activities)
       .where(and(eq(s.activities.userId, userId), gte(s.activities.date, from), lte(s.activities.date, to))),
     db
-      .select({ date: s.intakeLogs.date, kcal: s.intakeLogs.kcal })
+      .select({ date: s.intakeLogs.date, kcal: s.intakeLogs.kcal, proteinG: s.intakeLogs.proteinG })
       .from(s.intakeLogs)
       .where(and(eq(s.intakeLogs.userId, userId), gte(s.intakeLogs.date, from), lte(s.intakeLogs.date, to))),
   ]);
@@ -716,7 +725,7 @@ export async function getCalendarAndEnergy(
       .from(s.activities)
       .where(and(eq(s.activities.userId, userId), gte(s.activities.date, minFrom), lte(s.activities.date, maxTo))),
     db
-      .select({ date: s.intakeLogs.date, kcal: s.intakeLogs.kcal })
+      .select({ date: s.intakeLogs.date, kcal: s.intakeLogs.kcal, proteinG: s.intakeLogs.proteinG })
       .from(s.intakeLogs)
       .where(and(eq(s.intakeLogs.userId, userId), gte(s.intakeLogs.date, energyFrom), lte(s.intakeLogs.date, energyTo))),
   ]);
@@ -780,4 +789,122 @@ export async function listApiTokens(userId: number) {
     createdAt: t.createdAt.toISOString(),
     lastUsedAt: t.lastUsedAt?.toISOString() ?? null,
   }));
+}
+
+/* ───────────── Objetivos, Peso y Nutrición ───────────── */
+
+export async function getUserGoals(userId: number) {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.goals(userId));
+  const db = await getDb();
+  const [row] = await db.select().from(s.userGoals).where(eq(s.userGoals.userId, userId));
+  if (!row) return null;
+  return {
+    goalType: row.goalType,
+    targetWeightKg: row.targetWeightKg,
+    weeklyRateKg: row.weeklyRateKg,
+    targetKcalMode: row.targetKcalMode === "manual" ? ("manual" as const) : ("auto" as const),
+    targetDailyKcal: row.targetDailyKcal,
+    targetProteinG: row.targetProteinG,
+    targetCarbsG: row.targetCarbsG,
+    targetFatG: row.targetFatG,
+    targetCardioMinPerWeek: row.targetCardioMinPerWeek,
+    contextNotes: row.contextNotes,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function listBodyWeightLogs(userId: number, limit = 30) {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.goals(userId));
+  const db = await getDb();
+  const rows = await db
+    .select({ date: s.bodyWeightLogs.date, weightKg: s.bodyWeightLogs.weightKg })
+    .from(s.bodyWeightLogs)
+    .where(eq(s.bodyWeightLogs.userId, userId))
+    .orderBy(desc(s.bodyWeightLogs.date))
+    .limit(limit);
+  return rows.reverse();
+}
+
+export type MealLogRow = {
+  id: number;
+  date: string;
+  loggedAt: string;
+  mealType: string;
+  title: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  fiberG: number | null;
+  items: s.MealItemEntry[];
+  source: string;
+  aiConfidence: string | null;
+  aiNotes: string | null;
+  userContext: string | null;
+  isFavorite: boolean;
+};
+
+function toMealRow(r: typeof s.mealLogs.$inferSelect): MealLogRow {
+  return {
+    id: r.id,
+    date: r.date,
+    loggedAt: r.loggedAt.toISOString(),
+    mealType: r.mealType,
+    title: r.title,
+    kcal: r.kcal,
+    proteinG: r.proteinG,
+    carbsG: r.carbsG,
+    fatG: r.fatG,
+    fiberG: r.fiberG,
+    items: Array.isArray(r.itemsJson) ? r.itemsJson : [],
+    source: r.source,
+    aiConfidence: r.aiConfidence,
+    aiNotes: r.aiNotes,
+    userContext: r.userContext,
+    isFavorite: r.isFavorite,
+  };
+}
+
+export async function listMealsForDate(userId: number, date: string): Promise<MealLogRow[]> {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.meals(userId));
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(s.mealLogs)
+    .where(and(eq(s.mealLogs.userId, userId), eq(s.mealLogs.date, date)))
+    .orderBy(asc(s.mealLogs.loggedAt), asc(s.mealLogs.id));
+  return rows.map(toMealRow);
+}
+
+export async function listFavoriteMeals(userId: number, limit = 20): Promise<MealLogRow[]> {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.meals(userId));
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(s.mealLogs)
+    .where(and(eq(s.mealLogs.userId, userId), eq(s.mealLogs.isFavorite, true)))
+    .orderBy(desc(s.mealLogs.loggedAt), desc(s.mealLogs.id))
+    .limit(limit);
+  return rows.map(toMealRow);
+}
+
+export async function listMealsInRange(userId: number, from: string, to: string): Promise<MealLogRow[]> {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.meals(userId));
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(s.mealLogs)
+    .where(and(eq(s.mealLogs.userId, userId), gte(s.mealLogs.date, from), lte(s.mealLogs.date, to)))
+    .orderBy(asc(s.mealLogs.date), asc(s.mealLogs.loggedAt));
+  return rows.map(toMealRow);
 }

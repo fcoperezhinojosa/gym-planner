@@ -1,0 +1,363 @@
+import "server-only";
+import { cacheLife, cacheTag } from "next/cache";
+import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { getDb, schema as s } from "@/db";
+import type { CurrentUser } from "./auth";
+import { cacheTags } from "./cache-tags";
+import {
+  buildDeterministicInsights,
+  detectExerciseSignals,
+  groupSetsIntoExerciseSessions,
+  type CoachActionPayload,
+  type CoachInsightCard,
+  type ExerciseSignal,
+} from "./coach-rules";
+import { completedSetsInRange, getActivePlan, getCalendarAndEnergy, getUserGoals, listBodyWeightLogs, listMealsInRange } from "./data";
+import { addDays, startOfWeek, todayISO } from "./dates";
+import { computeNutritionTargets, isGoalType, type ComputedTargets } from "./goals";
+import { CARDIO_TYPES } from "./kcal";
+import { MUSCLE_GROUPS, muscleGroup, WEEKDAYS, type MuscleGroup } from "./labels";
+
+export type AthleteSnapshot = {
+  today: string;
+  targets: ComputedTargets;
+  goalNotes: string | null;
+  weightTrend: { currentKg: number; delta14dKg: number | null; logsCount: number };
+  training: {
+    doneThisWeek: number;
+    plannedThisWeek: number;
+    cardioMinThisWeek: number;
+    avgCardioMin4w: number;
+    weeklySetsByGroup: Record<string, number>;
+    exerciseSignals: ExerciseSignal[];
+  };
+  nutrition: {
+    todayKcal: number;
+    todayProteinG: number;
+    avgIntake7d: number | null;
+    avgDailyBalance7d: number | null;
+    avgProtein7d: number | null;
+    proteinDays7d: number;
+  };
+  routinesSummary: {
+    id: number;
+    name: string;
+    exercises: { exerciseId: string; name: string; topWeightKg: number; reps: number }[];
+  }[];
+  activePlanSummary: {
+    id: number;
+    name: string;
+    days: { weekday: number; label: string; kind: string; routineName: string | null; extraActivities: string[] }[];
+  } | null;
+  deterministicInsights: CoachInsightCard[];
+  promptContext: string;
+};
+
+const CARDIO_SET = new Set<string>(CARDIO_TYPES);
+
+export async function buildAthleteSnapshot(user: CurrentUser): Promise<AthleteSnapshot> {
+  const today = todayISO(new Date(), user.reminderTimeZone);
+  const thisWeek = startOfWeek(today);
+  const fourWeeksAgo = addDays(thisWeek, -21);
+  const sixWeeksAgo = addDays(today, -41);
+  const sevenDaysAgo = addDays(today, -6);
+  const db = await getDb();
+
+  const [goalRow, weightLogs, calEnergy, sets6w, cardioActs4w, meals7d, activePlan, userRoutines] = await Promise.all([
+    getUserGoals(user.id),
+    listBodyWeightLogs(user.id, 14),
+    getCalendarAndEnergy(user.id, fourWeeksAgo, 28, sevenDaysAgo, 7),
+    completedSetsInRange(user.id, sixWeeksAgo, today),
+    db
+      .select({
+        date: s.activities.date,
+        type: s.activities.type,
+        durationMin: s.activities.durationMin,
+      })
+      .from(s.activities)
+      .where(and(eq(s.activities.userId, user.id), gte(s.activities.date, fourWeeksAgo), lte(s.activities.date, today))),
+    listMealsInRange(user.id, sevenDaysAgo, today),
+    getActivePlan(user.id),
+    db.select({ id: s.routines.id, name: s.routines.name }).from(s.routines).where(eq(s.routines.userId, user.id)).orderBy(asc(s.routines.id)),
+  ]);
+
+  // Detalle ligero de rutinas del usuario (para que el Coach proponga subidas sobre rutinas reales)
+  const routineIds = userRoutines.map((r) => r.id);
+  const routineExRows = routineIds.length
+    ? await db
+        .select({
+          routineId: s.routineExercises.routineId,
+          reId: s.routineExercises.id,
+          exerciseId: s.routineExercises.exerciseId,
+          exerciseName: s.exercises.nameEs,
+          exerciseNameEn: s.exercises.name,
+        })
+        .from(s.routineExercises)
+        .innerJoin(s.exercises, eq(s.exercises.id, s.routineExercises.exerciseId))
+        .where(inArray(s.routineExercises.routineId, routineIds))
+        .orderBy(asc(s.routineExercises.position))
+    : [];
+  const reIds = routineExRows.map((r) => r.reId);
+  const rSets = reIds.length
+    ? await db.select().from(s.routineSets).where(inArray(s.routineSets.routineExerciseId, reIds)).orderBy(asc(s.routineSets.position))
+    : [];
+
+  const setsByRe = new Map<number, typeof rSets>();
+  for (const rs of rSets) {
+    const arr = setsByRe.get(rs.routineExerciseId);
+    if (arr) arr.push(rs);
+    else setsByRe.set(rs.routineExerciseId, [rs]);
+  }
+
+  const routinesSummary = userRoutines.map((r) => ({
+    id: r.id,
+    name: r.name,
+    exercises: routineExRows
+      .filter((x) => x.routineId === r.id)
+      .map((x) => {
+        const sets = setsByRe.get(x.reId) ?? [];
+        const topWeightKg = sets.length ? Math.max(0, ...sets.map((st) => st.weightKg)) : 0;
+        const reps = sets[0]?.reps ?? 10;
+        return {
+          exerciseId: x.exerciseId,
+          name: x.exerciseName ?? x.exerciseNameEn,
+          topWeightKg,
+          reps,
+        };
+      }),
+  }));
+
+  const avgExerciseKcal =
+    calEnergy.energy.length > 0
+      ? calEnergy.energy.reduce((a, d) => a + d.gym + d.other, 0) / calEnergy.energy.length
+      : 220;
+
+  const age = user.birthYear ? Number(today.slice(0, 4)) - user.birthYear : null;
+  const targets = computeNutritionTargets({
+    sex: user.sex,
+    age,
+    heightCm: user.heightCm,
+    weightKg: user.bodyWeightKg,
+    avgExerciseKcalPerDay: avgExerciseKcal,
+    goal: goalRow
+      ? {
+          ...goalRow,
+          goalType: isGoalType(goalRow.goalType) ? goalRow.goalType : "recomp",
+        }
+      : null,
+  });
+
+  // Tendencia de peso
+  const currentKg = weightLogs[weightLogs.length - 1]?.weightKg ?? user.bodyWeightKg;
+  const delta14dKg =
+    weightLogs.length >= 2 ? Math.round((currentKg - weightLogs[0].weightKg) * 10) / 10 : null;
+
+  // Cardio
+  const cardioFiltered = cardioActs4w.filter((a) => CARDIO_SET.has(a.type));
+  const cardioMinThisWeek = cardioFiltered
+    .filter((a) => a.date >= thisWeek)
+    .reduce((acc, a) => acc + a.durationMin, 0);
+  const avgCardioMin4w = Math.round(cardioFiltered.reduce((acc, a) => acc + a.durationMin, 0) / 4);
+
+  // Cumplimiento esta semana
+  const thisWeekDays = calEnergy.calendar.filter((d) => d.date >= thisWeek && d.date <= addDays(thisWeek, 6));
+  const plannedThisWeek = thisWeekDays.filter((d) => d.planned.kind !== "rest").length;
+  const doneThisWeek = thisWeekDays.filter((d) => d.sessions.some((x) => x.finished) || d.activities.length > 0).length;
+
+  // Series por grupo muscular (media semanal últimas 4 semanas)
+  const weeklySetsByGroup: Record<string, number> = {};
+  for (const g of Object.keys(MUSCLE_GROUPS) as MuscleGroup[]) weeklySetsByGroup[MUSCLE_GROUPS[g].label] = 0;
+  for (const st of sets6w) {
+    if (st.date >= fourWeeksAgo) {
+      const label = MUSCLE_GROUPS[muscleGroup(st.muscle)].label;
+      weeklySetsByGroup[label] = Math.round(((weeklySetsByGroup[label] ?? 0) + 0.25) * 10) / 10;
+    }
+  }
+
+  // Señales de progresión y RIR
+  const groupedExercises = groupSetsIntoExerciseSessions(sets6w);
+  const exerciseSignals = detectExerciseSignals(groupedExercises);
+
+  // Nutrición últimos 7 días
+  const energy7d = calEnergy.energy;
+  const knownIntakeDays = energy7d.filter((d) => d.intake !== null);
+  const avgIntake7d = knownIntakeDays.length
+    ? Math.round(knownIntakeDays.reduce((a, d) => a + (d.intake ?? 0), 0) / knownIntakeDays.length)
+    : null;
+  const avgDailyBalance7d = knownIntakeDays.length
+    ? Math.round(
+        knownIntakeDays.reduce((a, d) => a + ((d.intake ?? 0) - (targets.baseKcal + d.gym + d.other)), 0) /
+          knownIntakeDays.length,
+      )
+    : null;
+
+  const proteinByDate = new Map<string, number>();
+  for (const m of meals7d) {
+    proteinByDate.set(m.date, (proteinByDate.get(m.date) ?? 0) + m.proteinG);
+  }
+  const proteinValues = [...proteinByDate.values()];
+  const avgProtein7d = proteinValues.length
+    ? Math.round(proteinValues.reduce((a, b) => a + b, 0) / proteinValues.length)
+    : null;
+
+  const todayMeals = meals7d.filter((m) => m.date === today);
+  const todayKcal = todayMeals.reduce((a, m) => a + m.kcal, 0) || (energy7d.find((d) => d.date === today)?.intake ?? 0);
+  const todayProteinG = Math.round(todayMeals.reduce((a, m) => a + m.proteinG, 0) * 10) / 10;
+
+  // Resumen del plan activo
+  const routineNameMap = new Map(userRoutines.map((r) => [r.id, r.name]));
+  const activePlanSummary = activePlan
+    ? {
+        id: activePlan.id,
+        name: activePlan.name,
+        days: Array.from({ length: 7 }, (_, i) => {
+          const wd = i + 1;
+          const cell = activePlan.days.find((d) => d.weekIndex === 0 && d.weekday === wd);
+          return {
+            weekday: wd,
+            label: WEEKDAYS[i],
+            kind: cell?.kind ?? "rest",
+            routineName: cell?.routineId ? routineNameMap.get(cell.routineId) ?? null : null,
+            extraActivities: cell?.extraActivities ?? [],
+          };
+        }),
+      }
+    : null;
+
+  // Día sugerido para añadir cardio si falta
+  const suggestedCardioDay = activePlanSummary?.days.find(
+    (d) => d.kind === "rest" || (d.kind === "workout" && d.extraActivities.length === 0),
+  );
+
+  const deterministicInsights = buildDeterministicInsights({
+    targets,
+    cardioMinThisWeek,
+    avgCardioMin4w,
+    avgProtein7d,
+    proteinDays7d: proteinValues.length,
+    avgDailyBalance7d,
+    exerciseSignals,
+    routineMatchForExercise: (exerciseId) => {
+      for (const r of routinesSummary) {
+        const found = r.exercises.find((e) => e.exerciseId === exerciseId);
+        if (found) return { routineId: r.id, routineName: r.name, currentWeightKg: found.topWeightKg };
+      }
+      return null;
+    },
+    suggestedCardioWeekday: suggestedCardioDay
+      ? { weekday: suggestedCardioDay.weekday, weekdayLabel: suggestedCardioDay.label }
+      : null,
+  });
+
+  const promptContext = [
+    `Fecha hoy: ${today} | Usuario: ${user.name} | Peso: ${currentKg} kg${delta14dKg !== null ? ` (variación rec.: ${delta14dKg > 0 ? "+" : ""}${delta14dKg} kg)` : ""}`,
+    `Objetivo: ${targets.goalLabel} (${targets.goalType}) | Meta diaria: ${targets.targetDailyKcal} kcal, ${targets.proteinG}g proteína, ${targets.carbsG}g carbos, ${targets.fatG}g grasas | TDEE est.: ${targets.estimatedTdeeKcal} kcal`,
+    goalRow?.contextNotes ? `Contexto/lesiones del usuario: ${goalRow.contextNotes}` : "",
+    `Entreno esta semana: ${doneThisWeek}/${plannedThisWeek} días cumplidos | Cardio esta semana: ${cardioMinThisWeek} min (media 4 sem: ${avgCardioMin4w} min / meta: ${targets.cardioMinPerWeek} min)`,
+    `Series semanales medias por grupo muscular (últ. 4 sem): ${Object.entries(weeklySetsByGroup)
+      .map(([g, n]) => `${g}: ${n}`)
+      .join(", ")}`,
+    `Nutrición hoy: ${todayKcal} kcal, ${todayProteinG}g proteína | Media 7d: ${avgIntake7d ?? "sin datos"} kcal/día, balance ${avgDailyBalance7d !== null ? `${avgDailyBalance7d > 0 ? "+" : ""}${avgDailyBalance7d} kcal/día` : "sin datos"}, proteína media ${avgProtein7d ?? "sin datos"}g/día`,
+    exerciseSignals.length
+      ? `Señales detectadas en ejercicios:\n${exerciseSignals.map((s) => `- [${s.kind}] ${s.exerciseName} (${s.exerciseId}): ${s.summary}`).join("\n")}`
+      : "Señales de ejercicios: aún pocas sesiones con RIR para detectar alertas automáticas.",
+    routinesSummary.length
+      ? `Rutinas del usuario:\n${routinesSummary
+          .map(
+            (r) =>
+              `- Rutina #${r.id} "${r.name}": ${r.exercises.map((e) => `${e.name} [id:${e.exerciseId}] (${e.topWeightKg}kg × ${e.reps})`).join(", ") || "vacía"}`,
+          )
+          .join("\n")}`
+      : "Rutinas: ninguna creada aún.",
+    activePlanSummary
+      ? `Plan activo "${activePlanSummary.name}": ${activePlanSummary.days
+          .map((d) => `${d.label}(wd=${d.weekday}): ${d.kind}${d.routineName ? `(${d.routineName})` : ""}${d.extraActivities.length ? `+${d.extraActivities.join("+")}` : ""}`)
+          .join(" | ")}`
+      : "Plan semanal: sin plan activo.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return {
+    today,
+    targets,
+    goalNotes: goalRow?.contextNotes ?? null,
+    weightTrend: { currentKg, delta14dKg, logsCount: weightLogs.length },
+    training: {
+      doneThisWeek,
+      plannedThisWeek,
+      cardioMinThisWeek,
+      avgCardioMin4w,
+      weeklySetsByGroup,
+      exerciseSignals,
+    },
+    nutrition: {
+      todayKcal,
+      todayProteinG,
+      avgIntake7d,
+      avgDailyBalance7d,
+      avgProtein7d,
+      proteinDays7d: proteinValues.length,
+    },
+    routinesSummary,
+    activePlanSummary,
+    deterministicInsights,
+    promptContext,
+  };
+}
+
+export async function listStoredCoachInsights(userId: number): Promise<CoachInsightCard[]> {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.coach(userId));
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(s.coachInsights)
+    .where(and(eq(s.coachInsights.userId, userId), eq(s.coachInsights.status, "active")))
+    .orderBy(desc(s.coachInsights.createdAt), desc(s.coachInsights.id))
+    .limit(6);
+
+  return rows.map((r) => ({
+    id: r.id,
+    category: (r.category as CoachInsightCard["category"]) ?? "plan",
+    severity: (r.severity as CoachInsightCard["severity"]) ?? "tip",
+    title: r.title,
+    body: r.body,
+    source: r.source === "deterministic" ? "deterministic" : "ai",
+    action: (r.actionPayloadJson as unknown as CoachActionPayload) ?? null,
+  }));
+}
+
+export async function getLatestCoachConversation(userId: number) {
+  "use cache: remote";
+  cacheLife("minutes");
+  cacheTag(cacheTags.coach(userId));
+  const db = await getDb();
+  const [conv] = await db
+    .select()
+    .from(s.coachConversations)
+    .where(eq(s.coachConversations.userId, userId))
+    .orderBy(desc(s.coachConversations.updatedAt), desc(s.coachConversations.id))
+    .limit(1);
+  if (!conv) return { conversationId: null, messages: [] as { id: string; role: "user" | "assistant"; parts: unknown[] }[] };
+
+  const msgsDesc = await db
+    .select()
+    .from(s.coachMessages)
+    .where(eq(s.coachMessages.conversationId, conv.id))
+    .orderBy(desc(s.coachMessages.id))
+    .limit(24);
+  const msgs = msgsDesc.reverse();
+
+  return {
+    conversationId: conv.id,
+    messages: msgs
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({
+        id: `db-${m.id}`,
+        role: m.role as "user" | "assistant",
+        parts: Array.isArray(m.partsJson) ? m.partsJson : [],
+      })),
+  };
+}
