@@ -1,0 +1,1 @@
+ALTER TABLE "user_ai_configs" ALTER COLUMN "model" SET DEFAULT 'gemini-3.5-flash-lite';
