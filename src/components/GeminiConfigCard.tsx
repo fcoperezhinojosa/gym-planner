@@ -2,33 +2,11 @@
 
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { disconnectGeminiConfig, saveGeminiConfig } from "@/app/actions";
+import { GEMINI_MODELS } from "@/lib/ai/models";
 import type { PublicAiConfig } from "@/lib/ai/provider";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 import { Button, cx, input, label } from "./ui";
-
-const MODELS = [
-  {
-    id: "gemini-2.5-flash",
-    label: "Gemini 2.5 Flash (Recomendado)",
-    desc: "Rápido, compatible con capa gratuita y visión de comidas",
-  },
-  {
-    id: "gemini-2.5-flash-lite",
-    label: "Gemini 2.5 Flash Lite",
-    desc: "Ultraligero y con mayor margen diario de peticiones gratuitas",
-  },
-  {
-    id: "gemini-3-flash",
-    label: "Gemini 3 Flash",
-    desc: "Nueva generación rápida para Coach y análisis de platos",
-  },
-  {
-    id: "gemini-2.5-pro",
-    label: "Gemini 2.5 Pro",
-    desc: "Mayor razonamiento para análisis profundos",
-  },
-];
 
 export function GeminiConfigCard({ config }: { config: PublicAiConfig }) {
   const [state, action, pending] = useActionState(saveGeminiConfig, undefined);
@@ -89,15 +67,15 @@ export function GeminiConfigCard({ config }: { config: PublicAiConfig }) {
           <label className={label} htmlFor="gemini-model">
             Modelo
           </label>
-          <select id="gemini-model" name="model" defaultValue={config.model} className={input}>
-            {MODELS.map((m) => (
+          <select id="gemini-model" name="model" defaultValue={GEMINI_MODELS.some((m) => m.id === config.model) ? config.model : GEMINI_MODELS[0].id} className={input}>
+            {GEMINI_MODELS.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
               </option>
             ))}
           </select>
           <p className="mt-1 text-xs text-muted">
-            {MODELS.find((m) => m.id === config.model)?.desc ?? MODELS[0].desc}
+            {GEMINI_MODELS.find((m) => m.id === config.model)?.desc ?? GEMINI_MODELS[0].desc}
           </p>
         </div>
 

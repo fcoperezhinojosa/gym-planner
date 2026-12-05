@@ -6,31 +6,9 @@ import { eq } from "drizzle-orm";
 import { getDb, schema as s } from "@/db";
 import { cacheTags } from "@/lib/cache-tags";
 import { decryptSecret } from "./crypto";
+import { DEFAULT_GEMINI_MODEL } from "./models";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
-
-export const GEMINI_MODELS: { id: string; label: string; desc: string }[] = [
-  {
-    id: "gemini-2.5-flash",
-    label: "Gemini 2.5 Flash (Recomendado)",
-    desc: "Rápido, compatible con capa gratuita y excelente para fotos de comida y Coach",
-  },
-  {
-    id: "gemini-2.5-flash-lite",
-    label: "Gemini 2.5 Flash Lite",
-    desc: "Ultraligero y con mayor margen de peticiones gratuitas por día",
-  },
-  {
-    id: "gemini-3-flash",
-    label: "Gemini 3 Flash",
-    desc: "Nueva generación rápida para razonamiento y visión",
-  },
-  {
-    id: "gemini-2.5-pro",
-    label: "Gemini 2.5 Pro",
-    desc: "Máximo razonamiento para análisis profundos del plan",
-  },
-];
+export { DEFAULT_GEMINI_MODEL, GEMINI_MODELS } from "./models";
 
 export class AiConfigError extends Error {
   constructor(
@@ -116,29 +94,61 @@ export async function resolveUserModel(userId: number, purpose: "chat" | "vision
   };
 }
 
+function extractErrorInfo(err: unknown): { statusCode?: number; message: string } {
+  if (!err || typeof err !== "object") return { message: String(err) };
+  const obj = err as {
+    statusCode?: number;
+    message?: string;
+    lastError?: { statusCode?: number; message?: string };
+    cause?: { statusCode?: number; message?: string };
+  };
+  const statusCode = obj.statusCode ?? obj.lastError?.statusCode ?? obj.cause?.statusCode;
+  const message = [obj.message, obj.lastError?.message, obj.cause?.message].filter(Boolean).join(" | ");
+  return { statusCode, message };
+}
+
 export function formatAiError(err: unknown): { status: number; message: string } {
   if (err instanceof AiConfigError) {
     return { status: err.code === "NOT_CONFIGURED" ? 400 : 401, message: err.message };
   }
-  const msg = err instanceof Error ? err.message : String(err);
-  const lower = msg.toLowerCase();
-  if (lower.includes("429") || lower.includes("quota") || lower.includes("resource_exhausted") || lower.includes("rate limit")) {
+  const { statusCode, message } = extractErrorInfo(err);
+  const lower = message.toLowerCase();
+  if (
+    statusCode === 429 ||
+    lower.includes("429") ||
+    lower.includes("quota") ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("rate limit")
+  ) {
     return {
       status: 429,
       message:
-        "Has alcanzado el límite temporal de peticiones de tu cuenta de Gemini. Espera un minuto o cambia a un modelo Flash Lite en tu Perfil.",
+        "Has alcanzado el límite temporal de peticiones de tu cuenta de Gemini. Espera un minuto o cambia a Gemini 3.5 Flash Lite en tu Perfil.",
     };
   }
-  if (lower.includes("api_key_invalid") || lower.includes("api key not valid") || lower.includes("401") || lower.includes("403")) {
+  if (
+    statusCode === 401 ||
+    statusCode === 403 ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("api key not valid") ||
+    lower.includes("401") ||
+    lower.includes("403")
+  ) {
     return {
       status: 401,
       message: "Tu API Key de Google Gemini no es válida o ha sido revocada. Revísala en Perfil.",
     };
   }
-  if (lower.includes("not found") || lower.includes("404")) {
+  if (
+    statusCode === 404 ||
+    lower.includes("not found") ||
+    lower.includes("no longer available") ||
+    lower.includes("404")
+  ) {
     return {
       status: 400,
-      message: "El modelo de Gemini seleccionado no está disponible para tu clave. Elige Gemini 2.5 Flash en Perfil.",
+      message:
+        "El modelo de Gemini seleccionado no está disponible para tu clave. Elige Gemini 3.5 Flash Lite en Perfil.",
     };
   }
   return {

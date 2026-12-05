@@ -330,7 +330,7 @@ export const userAiConfigs = pgTable("user_ai_configs", {
   encryptedApiKey: text("encrypted_api_key").notNull(),
   keyVersion: integer("key_version").notNull().default(1),
   keyHint: text("key_hint").notNull(),
-  model: text("model").notNull().default("gemini-2.5-flash"),
+  model: text("model").notNull().default("gemini-3.5-flash-lite"),
   visionModel: text("vision_model"),
   lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
