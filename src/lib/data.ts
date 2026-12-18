@@ -908,3 +908,15 @@ export async function listMealsInRange(userId: number, from: string, to: string)
     .orderBy(asc(s.mealLogs.date), asc(s.mealLogs.loggedAt));
   return rows.map(toMealRow);
 }
+
+export async function getUserOnboarding(userId: number) {
+  "use cache: remote";
+  cacheLife("days");
+  cacheTag(cacheTags.onboarding(userId));
+  const db = await getDb();
+  const [row] = await db
+    .select()
+    .from(s.userOnboarding)
+    .where(eq(s.userOnboarding.userId, userId));
+  return row ?? null;
+}
