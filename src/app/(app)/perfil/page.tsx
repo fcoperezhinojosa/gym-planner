@@ -24,7 +24,6 @@ export const metadata: Metadata = { title: "Perfil" };
 
 const LINKS = [
   { href: "/rutinas", label: "Rutinas", desc: "Tus plantillas de gimnasio y series", emoji: "🏋️" },
-  { href: "/analitica", label: "Analítica", desc: "Progreso, fuerza, músculo y balance kcal", emoji: "📊" },
   { href: "/plan", label: "Plan semanal", desc: "Qué toca cada día y rotación A/B", emoji: "🗓️" },
   { href: "/ejercicios", label: "Ejercicios", desc: "Catálogo con imágenes y tu progresión", emoji: "💪" },
   { href: "/actividades", label: "Actividades", desc: "Gimnasio, pádel, caminar, elíptica…", emoji: "🏃" },

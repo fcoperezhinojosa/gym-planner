@@ -9,12 +9,11 @@ const PRIMARY_ITEMS = [
   { href: "/", label: "Hoy", icon: "M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10" },
   { href: "/calendario", label: "Calendario", icon: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" },
   { href: "/comidas", label: "Comidas", icon: "M4 3v7a3 3 0 0 0 6 0V3M7 3v18M15 3c2.5 0 4 2.2 4 5.5V14h-3v7" },
-  { href: "/coach", label: "Coach", icon: "M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" },
+  { href: "/analitica", label: "Analítica", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
 ];
 
 const SECONDARY_ITEMS = [
   { href: "/rutinas", label: "Rutinas" },
-  { href: "/analitica", label: "Analítica" },
   { href: "/plan", label: "Plan semanal" },
   { href: "/ejercicios", label: "Ejercicios" },
   { href: "/actividades", label: "Actividades" },
