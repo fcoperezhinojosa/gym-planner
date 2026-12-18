@@ -1542,21 +1542,28 @@ export async function completeOnboarding(
 
   const db = await getDb();
   const today = todayISO(new Date(), user.reminderTimeZone);
-  const res = await applyOnboardingPlanDb(db, {
-    userId: user.id,
-    today,
-    goalType: payload.goalType,
-    experienceLevel,
-    gymDaysPerWeek: clamp(Math.round(payload.gymDaysPerWeek || 3), 2, 6),
-    selectedWeekdays: Array.isArray(payload.selectedWeekdays) ? payload.selectedWeekdays : [],
-    extraActivityDaysPerWeek: clamp(Math.round(payload.extraActivityDaysPerWeek || 0), 0, 4),
-    extraActivityType: payload.extraActivityType,
-    sex: isSex(payload.sex) ? payload.sex : null,
-    birthYear: typeof payload.birthYear === "number" && Number.isFinite(payload.birthYear) ? payload.birthYear : null,
-    heightCm: typeof payload.heightCm === "number" && Number.isFinite(payload.heightCm) ? payload.heightCm : null,
-    bodyWeightKg,
-    startedAtIso: payload.startedAtIso,
-  });
+  let res: Awaited<ReturnType<typeof applyOnboardingPlanDb>>;
+  try {
+    res = await applyOnboardingPlanDb(db, {
+      userId: user.id,
+      today,
+      goalType: payload.goalType,
+      experienceLevel,
+      gymDaysPerWeek: clamp(Math.round(payload.gymDaysPerWeek || 3), 2, 6),
+      selectedWeekdays: Array.isArray(payload.selectedWeekdays) ? payload.selectedWeekdays : [],
+      extraActivityDaysPerWeek: clamp(Math.round(payload.extraActivityDaysPerWeek || 0), 0, 4),
+      extraActivityType: payload.extraActivityType,
+      sex: isSex(payload.sex) ? payload.sex : null,
+      birthYear: typeof payload.birthYear === "number" && Number.isFinite(payload.birthYear) ? payload.birthYear : null,
+      heightCm: typeof payload.heightCm === "number" && Number.isFinite(payload.heightCm) ? payload.heightCm : null,
+      bodyWeightKg,
+      startedAtIso: payload.startedAtIso,
+    });
+  } catch (err) {
+    // La transacción ya ha deshecho todo: el usuario puede reintentar sin duplicar rutinas.
+    console.error("[onboarding] failed to apply plan", err);
+    return { ok: false, error: "No hemos podido crear tu plan. Inténtalo de nuevo." };
+  }
 
   updateTag(cacheTags.userProfile(user.id));
   updateTag(cacheTags.goals(user.id));

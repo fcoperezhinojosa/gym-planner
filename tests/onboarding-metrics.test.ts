@@ -7,7 +7,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as s from "../src/db/schema";
 import type { DB } from "../src/db";
-import { isAdminEmail } from "../src/lib/admin";
+import { isAdminUser } from "../src/lib/admin";
 import { getAdminMetricsDb } from "../src/lib/admin-metrics";
 import { applyOnboardingPlanDb, skipOnboardingDb } from "../src/lib/onboarding-service";
 import {
@@ -80,6 +80,22 @@ describe("onboarding templates & parametric engine", () => {
     expect(advStrength.routines[0].exercises[0].restSeconds).toBe(180);
   });
 
+  it("ninguna combinación de días × objetivo × nivel repite ejercicio dentro de una rutina", () => {
+    const goals = ["fat_loss", "recomp", "muscle_gain", "strength", "maintenance", "endurance"] as const;
+    const levels = ["beginner", "intermediate", "advanced"] as const;
+    for (const gymDaysPerWeek of [2, 3, 4, 5, 6]) {
+      for (const goalType of goals) {
+        for (const experienceLevel of levels) {
+          const plan = buildOnboardingPlan({ goalType, experienceLevel, gymDaysPerWeek });
+          for (const r of plan.routines) {
+            const ids = r.exercises.map((e) => e.exerciseId);
+            expect(new Set(ids).size, `${plan.templateKey} · ${r.name}: ${ids.join(", ")}`).toBe(ids.length);
+          }
+        }
+      }
+    }
+  });
+
   it("coloca cardio excedente como extraActivity sobre días de gym cuando no caben en días libres", () => {
     const plan = buildOnboardingPlan({
       goalType: "recomp",
@@ -96,10 +112,12 @@ describe("onboarding templates & parametric engine", () => {
 });
 
 describe("admin authorization helper", () => {
-  it("valida emails de admin insensible a mayúsculas y devuelve false si no está configurado", () => {
-    expect(isAdminEmail("admin@example.com", "")).toBe(false);
-    expect(isAdminEmail("ADMIN@Example.com", "foo@bar.com, admin@example.com")).toBe(true);
-    expect(isAdminEmail("other@example.com", "foo@bar.com, admin@example.com")).toBe(false);
+  it("autoriza por id de usuario y devuelve false si no está configurado", () => {
+    expect(isAdminUser(1, "")).toBe(false);
+    expect(isAdminUser(1, undefined)).toBe(false);
+    expect(isAdminUser(4, "1, 4")).toBe(true);
+    expect(isAdminUser(2, "1, 4")).toBe(false);
+    expect(isAdminUser(1, "abc, 0, -1")).toBe(false);
   });
 });
 
@@ -219,20 +237,61 @@ describe("onboarding persistence & admin metrics (PGlite)", () => {
     });
     await trackProductEventDb(db, uActive, "coach_message_sent", { conversationId: 1 });
 
-    // Re-generar plan para uActive y comprobar que el plan anterior se desactiva
+    // uActive fija kcal/macros a mano y luego regenera su plan desde /plan
+    await db
+      .update(s.userGoals)
+      .set({ targetKcalMode: "manual", targetDailyKcal: 2100, targetProteinG: 160 })
+      .where(eq(s.userGoals.userId, uActive));
     const res2 = await applyOnboardingPlanDb(db, {
       userId: uActive,
-      today: "2026-12-18",
+      today: "2026-12-20",
       goalType: "muscle_gain",
       experienceLevel: "intermediate",
       gymDaysPerWeek: 4,
       selectedWeekdays: [1, 2, 4, 5],
       bodyWeightKg: 62,
     });
-    expect(res2.planId).not.toBe(res1.planId);
-    const activePlans = await db.select().from(s.plans).where(eq(s.plans.userId, uActive));
-    expect(activePlans.filter((p) => p.isActive)).toHaveLength(1);
-    expect(activePlans.find((p) => p.isActive)?.id).toBe(res2.planId);
+    expect(res1.isRegeneration).toBe(false);
+    expect(res2.isRegeneration).toBe(true);
+
+    // Se reutiliza el plan activo (mismo id y fecha de inicio) con la semana nueva
+    expect(res2.planId).toBe(res1.planId);
+    const userPlans = await db.select().from(s.plans).where(eq(s.plans.userId, uActive));
+    expect(userPlans).toHaveLength(1);
+    expect(userPlans[0].isActive).toBe(true);
+    expect(userPlans[0].startDate).toBe("2026-12-18");
+    const newDays = await db.select().from(s.planDays).where(eq(s.planDays.planId, res2.planId));
+    expect(newDays).toHaveLength(7);
+    expect(newDays.filter((d) => d.kind === "workout")).toHaveLength(4);
+
+    // Los objetivos manuales se respetan
+    const [goalsAfter] = await db.select().from(s.userGoals).where(eq(s.userGoals.userId, uActive));
+    expect(goalsAfter.targetKcalMode).toBe("manual");
+    expect(goalsAfter.targetDailyKcal).toBe(2100);
+    expect(goalsAfter.targetProteinG).toBe(160);
+
+    // La fila de onboarding conserva la plantilla de la primera vez; la regeneración va como evento
+    const [obAfter] = await db.select().from(s.userOnboarding).where(eq(s.userOnboarding.userId, uActive));
+    expect(obAfter.assignedTemplateKey).toBe("upper_lower_fb_3d__muscle_gain__intermediate");
+    expect(obAfter.gymDaysPerWeek).toBe(3);
+    const regenEvents = await db
+      .select()
+      .from(s.productEvents)
+      .where(eq(s.productEvents.event, "plan_regenerated"));
+    expect(regenEvents).toHaveLength(1);
+    expect(regenEvents[0].propsJson.selectedWeekdays).toEqual([1, 2, 4, 5]);
+
+    // Un usuario previo que usa el asistente sigue siendo "legacy" (no entra en la cohorte nueva)
+    await applyOnboardingPlanDb(db, {
+      userId: uLegacy,
+      today: "2026-12-18",
+      goalType: "strength",
+      experienceLevel: "advanced",
+      gymDaysPerWeek: 4,
+      bodyWeightKg: 80,
+    });
+    const [legacyAfter] = await db.select().from(s.userOnboarding).where(eq(s.userOnboarding.userId, uLegacy));
+    expect(legacyAfter.status).toBe("legacy");
 
     // uPassive: completa onboarding pero no entrena aún
     await applyOnboardingPlanDb(db, {
@@ -278,5 +337,35 @@ describe("onboarding persistence & admin metrics (PGlite)", () => {
     expect(metrics.byTemplate.length).toBe(2);
     expect(metrics.featureUsage30d.find((f) => f.key === "coach")?.totalEvents30d).toBe(1);
     expect(metrics.recentUsers).toHaveLength(5);
+  });
+
+  it("si falla una escritura no deja nada a medias (transacción)", async () => {
+    const [u] = await db
+      .insert(s.users)
+      .values({ email: "rollback@test.com", name: "Rita Rollback", passwordHash: "hash", bodyWeightKg: 70 })
+      .returning({ id: s.users.id });
+    // Quitar un ejercicio de la plantilla (Full Body 2 días, principiante) hace fallar
+    // la inserción de ejercicios cuando ya se han escrito perfil, objetivos y rutinas
+    const [machineBench] = await db.select().from(s.exercises).where(eq(s.exercises.id, "Machine_Bench_Press"));
+    await db.delete(s.exercises).where(eq(s.exercises.id, "Machine_Bench_Press"));
+    try {
+      await expect(
+        applyOnboardingPlanDb(db, {
+          userId: u.id,
+          today: "2026-12-18",
+          goalType: "fat_loss",
+          experienceLevel: "beginner",
+          gymDaysPerWeek: 2,
+          bodyWeightKg: 90,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await db.insert(s.exercises).values(machineBench);
+    }
+    const [userAfter] = await db.select().from(s.users).where(eq(s.users.id, u.id));
+    expect(userAfter.bodyWeightKg).toBe(70);
+    expect(await db.select().from(s.routines).where(eq(s.routines.userId, u.id))).toHaveLength(0);
+    expect(await db.select().from(s.plans).where(eq(s.plans.userId, u.id))).toHaveLength(0);
+    expect(await db.select().from(s.userOnboarding).where(eq(s.userOnboarding.userId, u.id))).toHaveLength(0);
   });
 });

@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
 import { Card, PageHeader, Pill, Stat, cx } from "@/components/ui";
 import { getDb } from "@/db";
-import { isAdminEmail } from "@/lib/admin";
+import { isAdminUser } from "@/lib/admin";
 import { getAdminMetricsDb, type SegmentMetric } from "@/lib/admin-metrics";
 import { requireUser } from "@/lib/auth";
 
@@ -68,7 +68,7 @@ function SegmentCard({ title, rows }: { title: string; rows: SegmentMetric[] }) 
 
 async function MetricsContent() {
   const user = await requireUser();
-  if (!isAdminEmail(user.email)) notFound();
+  if (!isAdminUser(user.id)) notFound();
   await io();
   const db = await getDb();
   const m = await getAdminMetricsDb(db);

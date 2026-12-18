@@ -14,7 +14,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { ProfileForm } from "@/components/ProfileForm";
 import { Button, Card, PageHeader } from "@/components/ui";
 import { getUserAiPublicConfig } from "@/lib/ai/provider";
-import { isAdminEmail } from "@/lib/admin";
+import { isAdminUser } from "@/lib/admin";
 import { requireUser, type CurrentUser } from "@/lib/auth";
 import { getUpcomingPlanSlots, getUserGoals, listApiTokens, listBodyWeightLogs } from "@/lib/data";
 import { isGoalType } from "@/lib/goals";
@@ -115,7 +115,7 @@ async function GoalsAndAiSection({ user }: { user: CurrentUser }) {
 
 export default async function ProfilePage() {
   const user = await requireUser();
-  const isAdmin = isAdminEmail(user.email);
+  const isAdmin = isAdminUser(user.id);
   const firstWord = user.name.trim().split(/\s+/)[0] || user.name;
   const links = isAdmin
     ? [

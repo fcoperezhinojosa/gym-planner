@@ -33,6 +33,8 @@ export interface CompleteOnboardingResult {
   planId: number;
   routineIds: number[];
   generated: GeneratedOnboardingPlan;
+  /** true si el usuario ya tenía onboarding (completado o previo) y solo regenera su plan. */
+  isRegeneration: boolean;
 }
 
 function parseStartedAt(iso?: string | null): { startedAt: Date | null; durationSec: number | null } {
@@ -45,12 +47,14 @@ function parseStartedAt(iso?: string | null): { startedAt: Date | null; duration
 }
 
 /**
- * Aplica el cuestionario de onboarding completo:
- * - Actualiza datos biométricos del usuario y registra su peso inicial
- * - Guarda sus objetivos nutricionales/cardio en `user_goals`
+ * Aplica el cuestionario de onboarding en una única transacción:
+ * - Actualiza datos biométricos del usuario y registra su peso del día
+ * - Guarda objetivo y cardio en `user_goals` (respetando objetivos de kcal/macros manuales)
  * - Crea las rutinas curadas + ejercicios + series
- * - Activa el nuevo plan semanal con días de gym + cardio extra + descanso
- * - Registra la fila en `user_onboarding` y el evento `onboarding_completed`
+ * - Escribe la semana en el plan activo (o crea uno si no hay)
+ * - Primera vez: guarda `user_onboarding` y el evento `onboarding_completed`.
+ *   Regeneración desde /plan: deja intacta esa fila (cohorte y plantilla de la primera vez)
+ *   y registra `plan_regenerated`.
  */
 export async function applyOnboardingPlanDb(
   db: DB,
@@ -89,167 +93,170 @@ export async function applyOnboardingPlanDb(
 
   const now = new Date();
   const { startedAt, durationSec } = parseStartedAt(params.startedAtIso);
-
-  // 1) Actualizar perfil biométrico y descanso por defecto
-  await db
-    .update(s.users)
-    .set({
-      bodyWeightKg,
-      sex,
-      birthYear,
-      heightCm,
-      defaultRestSeconds: generated.defaultRestSeconds,
-    })
-    .where(eq(s.users.id, params.userId));
-
-  // 2) Log inicial de peso corporal
-  await db
-    .insert(s.bodyWeightLogs)
-    .values({ userId: params.userId, date: params.today, weightKg: bodyWeightKg })
-    .onConflictDoUpdate({
-      target: [s.bodyWeightLogs.userId, s.bodyWeightLogs.date],
-      set: { weightKg: bodyWeightKg },
-    });
-
-  // 3) Objetivo nutricional automático
   const goalMeta = GOAL_OPTIONS[goalType];
-  await db
-    .insert(s.userGoals)
-    .values({
-      userId: params.userId,
-      goalType,
-      weeklyRateKg: goalMeta.defaultRateKg,
+
+  return db.transaction(async (tx) => {
+    const [existingOnboarding] = await tx
+      .select({ status: s.userOnboarding.status })
+      .from(s.userOnboarding)
+      .where(eq(s.userOnboarding.userId, params.userId));
+    // Sin fila u omitido → primera vez. Completado o usuario previo → regenera su plan desde /plan.
+    const isRegeneration =
+      existingOnboarding?.status === "completed" || existingOnboarding?.status === "legacy";
+
+    // 1) Actualizar perfil biométrico y descanso por defecto
+    await tx
+      .update(s.users)
+      .set({
+        bodyWeightKg,
+        sex,
+        birthYear,
+        heightCm,
+        defaultRestSeconds: generated.defaultRestSeconds,
+      })
+      .where(eq(s.users.id, params.userId));
+
+    // 2) Log de peso corporal del día
+    await tx
+      .insert(s.bodyWeightLogs)
+      .values({ userId: params.userId, date: params.today, weightKg: bodyWeightKg })
+      .onConflictDoUpdate({
+        target: [s.bodyWeightLogs.userId, s.bodyWeightLogs.date],
+        set: { weightKg: bodyWeightKg },
+      });
+
+    // 3) Objetivo. Si el usuario fijó kcal/macros a mano, se respetan.
+    const [currentGoals] = await tx
+      .select({ targetKcalMode: s.userGoals.targetKcalMode })
+      .from(s.userGoals)
+      .where(eq(s.userGoals.userId, params.userId));
+    const autoTargets = {
       targetKcalMode: "auto",
       targetDailyKcal: null,
       targetProteinG: null,
       targetCarbsG: null,
       targetFatG: null,
-      targetCardioMinPerWeek: generated.targetCardioMinPerWeek,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: s.userGoals.userId,
-      set: {
+    };
+    await tx
+      .insert(s.userGoals)
+      .values({
+        userId: params.userId,
         goalType,
         weeklyRateKg: goalMeta.defaultRateKg,
-        targetKcalMode: "auto",
-        targetDailyKcal: null,
-        targetProteinG: null,
-        targetCarbsG: null,
-        targetFatG: null,
+        ...autoTargets,
         targetCardioMinPerWeek: generated.targetCardioMinPerWeek,
         updatedAt: now,
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: s.userGoals.userId,
+        set: {
+          goalType,
+          weeklyRateKg: goalMeta.defaultRateKg,
+          ...(currentGoals?.targetKcalMode === "manual" ? {} : autoTargets),
+          targetCardioMinPerWeek: generated.targetCardioMinPerWeek,
+          updatedAt: now,
+        },
+      });
 
-  // 4) Crear rutinas, ejercicios y series en lote
-  const insertedRoutines = await db
-    .insert(s.routines)
-    .values(
-      generated.routines.map((r) => ({
-        userId: params.userId,
-        name: r.name,
-        color: r.color,
-        notes: `${r.focus} · Plan inicial (${goalMeta.label})`,
-      })),
-    )
-    .returning({ id: s.routines.id });
-
-  const routineIds = insertedRoutines.map((r) => r.id);
-
-  const allExerciseValues = generated.routines.flatMap((r, rIdx) =>
-    r.exercises.map((ex, pos) => ({
-      routineId: routineIds[rIdx],
-      exerciseId: ex.exerciseId,
-      position: pos,
-      restSeconds: ex.restSeconds,
-      notes: null as string | null,
-      _setsCount: ex.sets,
-      _reps: ex.reps,
-    })),
-  );
-
-  if (allExerciseValues.length > 0) {
-    const insertedExs = await db
-      .insert(s.routineExercises)
+    // 4) Crear rutinas, ejercicios y series en lote
+    const insertedRoutines = await tx
+      .insert(s.routines)
       .values(
-        allExerciseValues.map(({ routineId, exerciseId, position, restSeconds, notes }) => ({
-          routineId,
-          exerciseId,
-          position,
-          restSeconds,
-          notes,
+        generated.routines.map((r) => ({
+          userId: params.userId,
+          name: r.name,
+          color: r.color,
+          notes: `${r.focus} · Plan inicial (${goalMeta.label})`,
         })),
       )
-      .returning({ id: s.routineExercises.id });
+      .returning({ id: s.routines.id });
 
-    const allSets = allExerciseValues.flatMap((item, idx) =>
-      Array.from({ length: item._setsCount }, (_, setPos) => ({
-        routineExerciseId: insertedExs[idx].id,
-        position: setPos,
-        reps: item._reps,
-        weightKg: 0,
-        type: "normal",
+    const routineIds = insertedRoutines.map((r) => r.id);
+
+    const allExerciseValues = generated.routines.flatMap((r, rIdx) =>
+      r.exercises.map((ex, pos) => ({
+        routineId: routineIds[rIdx],
+        exerciseId: ex.exerciseId,
+        position: pos,
+        restSeconds: ex.restSeconds,
+        setsCount: ex.sets,
+        reps: ex.reps,
       })),
     );
 
-    if (allSets.length > 0) {
-      await db.insert(s.routineSets).values(allSets);
+    if (allExerciseValues.length > 0) {
+      const insertedExs = await tx
+        .insert(s.routineExercises)
+        .values(
+          allExerciseValues.map(({ routineId, exerciseId, position, restSeconds }) => ({
+            routineId,
+            exerciseId,
+            position,
+            restSeconds,
+            notes: null,
+          })),
+        )
+        .returning({ id: s.routineExercises.id });
+
+      const allSets = allExerciseValues.flatMap((item, idx) =>
+        Array.from({ length: item.setsCount }, (_, setPos) => ({
+          routineExerciseId: insertedExs[idx].id,
+          position: setPos,
+          reps: item.reps,
+          weightKg: 0,
+          type: "normal",
+        })),
+      );
+
+      if (allSets.length > 0) {
+        await tx.insert(s.routineSets).values(allSets);
+      }
     }
-  }
 
-  // 5) Desactivar plan activo anterior (si lo hubiera) y crear el nuevo plan semanal
-  await db
-    .update(s.plans)
-    .set({ isActive: false })
-    .where(and(eq(s.plans.userId, params.userId), eq(s.plans.isActive, true)));
+    // 5) Semana en el plan activo. Como en savePlan, se edita el plan existente en lugar de
+    //    crear otro desde hoy, para que el calendario no pierda los días planificados pasados.
+    const [activePlan] = await tx
+      .select({ id: s.plans.id })
+      .from(s.plans)
+      .where(and(eq(s.plans.userId, params.userId), eq(s.plans.isActive, true)))
+      .limit(1);
 
-  const [plan] = await db
-    .insert(s.plans)
-    .values({
-      userId: params.userId,
-      name: generated.planName,
-      startDate: params.today,
-      cycleWeeks: 1,
-      isActive: true,
-    })
-    .returning({ id: s.plans.id });
+    let planId: number;
+    if (activePlan) {
+      planId = activePlan.id;
+      await tx.update(s.plans).set({ name: generated.planName, cycleWeeks: 1 }).where(eq(s.plans.id, planId));
+      await tx.delete(s.planDays).where(eq(s.planDays.planId, planId));
+    } else {
+      const [plan] = await tx
+        .insert(s.plans)
+        .values({
+          userId: params.userId,
+          name: generated.planName,
+          startDate: params.today,
+          cycleWeeks: 1,
+          isActive: true,
+        })
+        .returning({ id: s.plans.id });
+      planId = plan.id;
+    }
 
-  await db.insert(s.planDays).values(
-    generated.weekSchedule.map((slot) => ({
-      planId: plan.id,
-      weekIndex: 0,
-      weekday: slot.weekday,
-      kind: slot.kind,
-      routineId: slot.kind === "workout" && slot.routineIndex !== null ? routineIds[slot.routineIndex] : null,
-      activityType: slot.kind === "activity" ? slot.activityType : null,
-      extraActivities: slot.extraActivities,
-      label: slot.label,
-    })),
-  );
+    await tx.insert(s.planDays).values(
+      generated.weekSchedule.map((slot) => ({
+        planId,
+        weekIndex: 0,
+        weekday: slot.weekday,
+        kind: slot.kind,
+        routineId: slot.kind === "workout" && slot.routineIndex !== null ? routineIds[slot.routineIndex] : null,
+        activityType: slot.kind === "activity" ? slot.activityType : null,
+        extraActivities: slot.extraActivities,
+        label: slot.label,
+      })),
+    );
 
-  // 6) Guardar registro de onboarding
-  await db
-    .insert(s.userOnboarding)
-    .values({
-      userId: params.userId,
-      version: ONBOARDING_VERSION,
-      status: "completed",
-      goalType,
-      experienceLevel,
-      gymDaysPerWeek: generated.gymDaysPerWeek,
-      selectedWeekdays: generated.selectedWeekdays,
-      extraActivityDaysPerWeek: generated.extraActivityDaysPerWeek,
-      extraActivityType: generated.extraActivityType,
-      assignedTemplateKey: generated.templateKey,
-      startedAt,
-      completedAt: now,
-      durationSec,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: s.userOnboarding.userId,
-      set: {
+    // 6) Fila de onboarding: solo la primera vez. Es la referencia de cohorte y plantilla
+    //    para las métricas, así que una regeneración no la reescribe.
+    if (!isRegeneration) {
+      const onboardingRow = {
         version: ONBOARDING_VERSION,
         status: "completed",
         goalType,
@@ -263,27 +270,29 @@ export async function applyOnboardingPlanDb(
         completedAt: now,
         durationSec,
         updatedAt: now,
-      },
+      };
+      await tx
+        .insert(s.userOnboarding)
+        .values({ userId: params.userId, ...onboardingRow })
+        .onConflictDoUpdate({ target: s.userOnboarding.userId, set: onboardingRow });
+    }
+
+    // 7) Evento. Lleva las respuestas completas para prerrellenar el asistente la próxima vez.
+    await trackProductEventDb(tx, params.userId, isRegeneration ? "plan_regenerated" : "onboarding_completed", {
+      version: ONBOARDING_VERSION,
+      templateKey: generated.templateKey,
+      blueprintId: generated.blueprintId,
+      goalType,
+      experienceLevel,
+      gymDaysPerWeek: generated.gymDaysPerWeek,
+      selectedWeekdays: generated.selectedWeekdays,
+      extraActivityDaysPerWeek: generated.extraActivityDaysPerWeek,
+      extraActivityType: generated.extraActivityType,
+      durationSec,
     });
 
-  // 7) Evento de activación/setup
-  await trackProductEventDb(db, params.userId, "onboarding_completed", {
-    version: ONBOARDING_VERSION,
-    templateKey: generated.templateKey,
-    blueprintId: generated.blueprintId,
-    goalType,
-    experienceLevel,
-    gymDaysPerWeek: generated.gymDaysPerWeek,
-    extraActivityDaysPerWeek: generated.extraActivityDaysPerWeek,
-    extraActivityType: generated.extraActivityType,
-    durationSec,
+    return { planId, routineIds, generated, isRegeneration };
   });
-
-  return {
-    planId: plan.id,
-    routineIds,
-    generated,
-  };
 }
 
 export async function skipOnboardingDb(

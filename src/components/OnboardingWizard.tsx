@@ -697,7 +697,7 @@ export function OnboardingWizard({ userName, currentYear, isReturning, initial }
 
             {isReturning && (
               <p className="rounded-xl bg-card-2/70 px-3.5 py-2.5 text-xs text-muted">
-                Al activar este plan se creará como tu nuevo plan semanal activo. Tus sesiones y rutinas anteriores se conservan intactas.
+                Este plan sustituye la semana de tu plan actual. Tus sesiones, rutinas anteriores y objetivos de kcal manuales se conservan.
               </p>
             )}
 

@@ -1,14 +1,17 @@
-export function parseAdminEmails(raw: string | undefined = process.env.ADMIN_EMAILS): string[] {
+/**
+ * Acceso a /admin/metricas por id de usuario (ADMIN_USER_IDS="1,4").
+ * No se usa el email porque el registro no verifica que la cuenta sea suya:
+ * cualquiera podría registrarse con un email de admin que aún no tenga cuenta.
+ */
+export function parseAdminUserIds(raw: string | undefined = process.env.ADMIN_USER_IDS): number[] {
   if (!raw) return [];
   return raw
     .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
+    .map((v) => Number(v.trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
 }
 
-export function isAdminEmail(email: string | null | undefined, rawEnv?: string): boolean {
-  if (!email) return false;
-  const admins = parseAdminEmails(rawEnv);
-  if (admins.length === 0) return false;
-  return admins.includes(email.trim().toLowerCase());
+export function isAdminUser(userId: number | null | undefined, rawEnv?: string): boolean {
+  if (!userId) return false;
+  return parseAdminUserIds(rawEnv).includes(userId);
 }

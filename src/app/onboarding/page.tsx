@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { io } from "next/cache";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
 import { requireUser } from "@/lib/auth";
-import { getUserGoals, getUserOnboarding } from "@/lib/data";
+import { getLatestOnboardingAnswers, getUserGoals, getUserOnboarding } from "@/lib/data";
 import { todayISO } from "@/lib/dates";
 import { isSex } from "@/lib/energy";
 import { isGoalType } from "@/lib/goals";
@@ -14,17 +14,23 @@ export const metadata: Metadata = { title: "Crea tu plan" };
 async function OnboardingContent() {
   const user = await requireUser();
   await io();
-  const [existing, goalRow] = await Promise.all([getUserOnboarding(user.id), getUserGoals(user.id)]);
+  const [existing, latestAnswers, goalRow] = await Promise.all([
+    getUserOnboarding(user.id),
+    getLatestOnboardingAnswers(user.id),
+    getUserGoals(user.id),
+  ]);
+  // Si ya regeneró su plan, se parte de esas respuestas y no de las del primer onboarding.
+  const answers = latestAnswers ?? existing;
   const currentYear = Number(todayISO(new Date(), user.reminderTimeZone).slice(0, 4)) || new Date().getFullYear();
 
-  const initialGoal = existing && isGoalType(existing.goalType)
-    ? existing.goalType
+  const initialGoal = answers && isGoalType(answers.goalType)
+    ? answers.goalType
     : goalRow && isGoalType(goalRow.goalType)
       ? goalRow.goalType
       : "recomp";
 
-  const initialGymDays = existing?.gymDaysPerWeek && existing.gymDaysPerWeek >= 2 && existing.gymDaysPerWeek <= 6
-    ? existing.gymDaysPerWeek
+  const initialGymDays = answers?.gymDaysPerWeek && answers.gymDaysPerWeek >= 2 && answers.gymDaysPerWeek <= 6
+    ? answers.gymDaysPerWeek
     : 3;
 
   return (
@@ -34,14 +40,14 @@ async function OnboardingContent() {
       isReturning={Boolean(existing)}
       initial={{
         goalType: initialGoal,
-        experienceLevel: existing && isExperienceLevel(existing.experienceLevel) ? existing.experienceLevel : "beginner",
+        experienceLevel: answers && isExperienceLevel(answers.experienceLevel) ? answers.experienceLevel : "beginner",
         gymDaysPerWeek: initialGymDays,
         selectedWeekdays:
-          existing?.selectedWeekdays?.length === initialGymDays
-            ? existing.selectedWeekdays
+          answers?.selectedWeekdays?.length === initialGymDays
+            ? answers.selectedWeekdays
             : defaultWeekdaysForGymDays(initialGymDays),
-        extraActivityDaysPerWeek: existing?.extraActivityDaysPerWeek ?? 0,
-        extraActivityType: existing?.extraActivityType ?? null,
+        extraActivityDaysPerWeek: answers?.extraActivityDaysPerWeek ?? 0,
+        extraActivityType: answers?.extraActivityType ?? null,
         sex: isSex(user.sex) ? user.sex : null,
         birthYear: user.birthYear,
         heightCm: user.heightCm,

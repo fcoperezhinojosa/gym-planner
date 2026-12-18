@@ -510,7 +510,7 @@ export const SPLIT_BLUEPRINTS: Record<SplitBlueprint["id"], SplitBlueprint> = {
         color: COLORS.emerald,
         focus: "Cuádriceps y core",
         exercises: [
-          { exerciseId: "Barbell_Squat", labelEs: "Sentadilla con barra", role: "primary", beginnerSwap: { exerciseId: "Leg_Press", labelEs: "Prensa de piernas" } },
+          { exerciseId: "Barbell_Squat", labelEs: "Sentadilla con barra", role: "primary", beginnerSwap: { exerciseId: "Goblet_Squat", labelEs: "Sentadilla goblet" } },
           { exerciseId: "Leg_Press", labelEs: "Prensa de piernas", role: "secondary" },
           { exerciseId: "Leg_Extensions", labelEs: "Extensiones de piernas", role: "secondary" },
           { exerciseId: "Lying_Leg_Curls", labelEs: "Curl femoral tumbado", role: "accessory" },
