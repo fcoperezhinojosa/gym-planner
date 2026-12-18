@@ -78,6 +78,13 @@
       "when": 1796501726287,
       "tag": "0010_dizzy_nightcrawler",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797602298441,
+      "tag": "0011_absurd_next_avengers",
+      "breakpoints": true
     }
   ]
 }

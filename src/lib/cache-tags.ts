@@ -17,4 +17,5 @@ export const cacheTags = {
   aiConfig: (userId: number) => `ai-config:${userId}`,
   meals: (userId: number) => `meals:${userId}`,
   coach: (userId: number) => `coach:${userId}`,
+  onboarding: (userId: number) => `onboarding:${userId}`,
 } as const;

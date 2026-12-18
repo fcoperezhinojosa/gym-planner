@@ -29,6 +29,9 @@ import { isMealType, summarizeDailyMeals } from "@/lib/meals";
 import type { CoachActionPayload } from "@/lib/coach-rules";
 import { encryptSecret, maskApiKey } from "@/lib/ai/crypto";
 import { DEFAULT_GEMINI_MODEL, formatAiError, resolveUserModel, verifyGeminiConnection } from "@/lib/ai/provider";
+import { applyOnboardingPlanDb, ONBOARDING_VERSION, skipOnboardingDb } from "@/lib/onboarding-service";
+import { isExperienceLevel, type ExperienceLevel } from "@/lib/onboarding-templates";
+import { trackProductEvent } from "@/lib/product-events";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
 
@@ -68,7 +71,7 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
     .values({ name, email, bodyWeightKg, passwordHash: await bcrypt.hash(password, 10) })
     .returning({ id: s.users.id });
   await startSession(u.id);
-  redirect("/");
+  redirect("/onboarding");
 }
 
 export async function logout() {
@@ -353,6 +356,7 @@ export async function savePlan(form: FormData) {
   }
   updateTag(cacheTags.plan(user.id));
   updateTag(cacheTags.calendar(user.id));
+  await trackProductEvent(user.id, "plan_saved", { cycleWeeks });
   refresh();
 }
 
@@ -632,6 +636,7 @@ export async function startWorkout(routineId: number | null, date?: string) {
   }
   updateTag(cacheTags.openSession(user.id));
   updateTag(cacheTags.calendar(user.id));
+  await trackProductEvent(user.id, "workout_started", { routineId: routineId ?? null });
   redirect(`/sesion/${session.id}`);
 }
 
@@ -824,6 +829,15 @@ export async function finishWorkout(
     updateTag(cacheTags.routines(user.id));
     updateTag(cacheTags.routineOptions(user.id));
   }
+  if (!wasFinished) {
+    await trackProductEvent(user.id, "workout_completed", {
+      sessionId,
+      routineId: session.routineId ?? null,
+      durationMin,
+      intensity,
+      addedCardio,
+    });
+  }
   refresh();
   return { ok: true };
 }
@@ -908,6 +922,7 @@ export async function logActivity(_: FormState, form: FormData): Promise<FormSta
   updateTag(cacheTags.activities(user.id));
   updateTag(cacheTags.calendar(user.id));
   updateTag(cacheTags.energy(user.id));
+  await trackProductEvent(user.id, "activity_logged", { type, durationMin, intensity });
   refresh();
   return { ok: true };
 }
@@ -1300,6 +1315,7 @@ export async function saveMealLog(payload: SaveMealPayload): Promise<{ ok: boole
   updateTag(cacheTags.meals(user.id));
   updateTag(cacheTags.energy(user.id));
   updateTag(cacheTags.coach(user.id));
+  await trackProductEvent(user.id, "meal_logged", { mealType, source: payload.source ?? "manual" });
   refresh();
   return { ok: true };
 }
@@ -1477,4 +1493,92 @@ export async function clearCoachChat() {
   await db.delete(s.coachConversations).where(eq(s.coachConversations.userId, user.id));
   updateTag(cacheTags.coach(user.id));
   refresh();
+}
+
+/* ───────────── Onboarding guiado y analítica de producto ───────────── */
+
+export async function trackOnboardingEvent(
+  event: "onboarding_started" | "onboarding_step_completed",
+  step?: number,
+): Promise<void> {
+  const user = await requireUser();
+  if (event === "onboarding_step_completed") {
+    const cleanStep = clamp(Math.round(Number(step) || 1), 1, 5);
+    await trackProductEvent(user.id, "onboarding_step_completed", {
+      version: ONBOARDING_VERSION,
+      step: cleanStep,
+    });
+    return;
+  }
+  await trackProductEvent(user.id, "onboarding_started", { version: ONBOARDING_VERSION });
+}
+
+export type CompleteOnboardingPayload = {
+  goalType: string;
+  experienceLevel: string;
+  gymDaysPerWeek: number;
+  selectedWeekdays: number[];
+  extraActivityDaysPerWeek: number;
+  extraActivityType: string | null;
+  sex: string | null;
+  birthYear: number | null;
+  heightCm: number | null;
+  bodyWeightKg: number;
+  startedAtIso?: string | null;
+};
+
+export async function completeOnboarding(
+  payload: CompleteOnboardingPayload,
+): Promise<{ ok: true; templateKey: string } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isGoalType(payload.goalType)) return { ok: false, error: "Elige un objetivo válido" };
+  const experienceLevel: ExperienceLevel = isExperienceLevel(payload.experienceLevel)
+    ? payload.experienceLevel
+    : "beginner";
+  const bodyWeightKg = Number(payload.bodyWeightKg);
+  if (!Number.isFinite(bodyWeightKg) || bodyWeightKg < 30 || bodyWeightKg > 250) {
+    return { ok: false, error: "Introduce un peso válido (entre 30 y 250 kg)" };
+  }
+
+  const db = await getDb();
+  const today = todayISO(new Date(), user.reminderTimeZone);
+  const res = await applyOnboardingPlanDb(db, {
+    userId: user.id,
+    today,
+    goalType: payload.goalType,
+    experienceLevel,
+    gymDaysPerWeek: clamp(Math.round(payload.gymDaysPerWeek || 3), 2, 6),
+    selectedWeekdays: Array.isArray(payload.selectedWeekdays) ? payload.selectedWeekdays : [],
+    extraActivityDaysPerWeek: clamp(Math.round(payload.extraActivityDaysPerWeek || 0), 0, 4),
+    extraActivityType: payload.extraActivityType,
+    sex: isSex(payload.sex) ? payload.sex : null,
+    birthYear: typeof payload.birthYear === "number" && Number.isFinite(payload.birthYear) ? payload.birthYear : null,
+    heightCm: typeof payload.heightCm === "number" && Number.isFinite(payload.heightCm) ? payload.heightCm : null,
+    bodyWeightKg,
+    startedAtIso: payload.startedAtIso,
+  });
+
+  updateTag(cacheTags.userProfile(user.id));
+  updateTag(cacheTags.goals(user.id));
+  updateTag(cacheTags.routines(user.id));
+  updateTag(cacheTags.routineOptions(user.id));
+  updateTag(cacheTags.plan(user.id));
+  updateTag(cacheTags.calendar(user.id));
+  updateTag(cacheTags.energy(user.id));
+  updateTag(cacheTags.onboarding(user.id));
+  updateTag(cacheTags.coach(user.id));
+
+  return { ok: true, templateKey: res.generated.templateKey };
+}
+
+export async function skipOnboarding(atStep = 1, startedAtIso?: string | null): Promise<void> {
+  const user = await requireUser();
+  const db = await getDb();
+  await skipOnboardingDb(db, {
+    userId: user.id,
+    atStep: clamp(Math.round(atStep), 1, 5),
+    startedAtIso,
+  });
+  updateTag(cacheTags.onboarding(user.id));
+  redirect("/");
 }

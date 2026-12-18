@@ -418,3 +418,49 @@ export const pushSubscriptions = pgTable(
   },
   (t) => [index("push_subscriptions_user_idx").on(t.userId)],
 );
+
+/* ───────────── Onboarding y analítica de producto ───────────── */
+
+export const userOnboarding = pgTable(
+  "user_onboarding",
+  {
+    userId: integer("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+    version: integer("version").notNull().default(1),
+    /** completed | skipped | legacy */
+    status: text("status").notNull().default("completed"),
+    /** fat_loss | recomp | muscle_gain | strength | maintenance | endurance */
+    goalType: text("goal_type").notNull().default("recomp"),
+    /** beginner | intermediate | advanced */
+    experienceLevel: text("experience_level").notNull().default("beginner"),
+    gymDaysPerWeek: integer("gym_days_per_week").notNull().default(3),
+    /** Días de la semana ISO (1=Lun..7=Dom) elegidos para gimnasio. */
+    selectedWeekdays: integer("selected_weekdays").array().notNull().default([]),
+    extraActivityDaysPerWeek: integer("extra_activity_days_per_week").notNull().default(0),
+    extraActivityType: text("extra_activity_type"),
+    assignedTemplateKey: text("assigned_template_key"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+    durationSec: integer("duration_sec"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("user_onboarding_status_idx").on(t.status),
+    index("user_onboarding_template_idx").on(t.assignedTemplateKey),
+  ],
+);
+
+export const productEvents = pgTable(
+  "product_events",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    propsJson: jsonb("props_json").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("product_events_event_created_idx").on(t.event, t.createdAt),
+    index("product_events_user_event_idx").on(t.userId, t.event),
+    index("product_events_created_idx").on(t.createdAt),
+  ],
+);

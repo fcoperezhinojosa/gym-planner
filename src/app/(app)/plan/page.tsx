@@ -40,16 +40,35 @@ export default async function PlanPage() {
         subtitle={
           <>
             Define qué toca cada día. Con un ciclo de 2 semanas puedes alternar, por ejemplo, pecho bajo (A) y pecho alto (B).
-            {routines.length === 0 && <> Primero <Link className="font-semibold text-accent-text hover:underline" href="/rutinas">crea rutinas</Link>.</>}
+            {routines.length === 0 && (
+              <>
+                {" "}Empieza con el{" "}
+                <Link className="font-semibold text-accent-text hover:underline" href="/onboarding">
+                  asistente guiado
+                </Link>{" "}
+                o{" "}
+                <Link className="font-semibold text-accent-text hover:underline" href="/rutinas">
+                  crea rutinas
+                </Link>.
+              </>
+            )}
           </>
         }
         action={
-          <Link
-            href="/coach?q=Revisa%20mi%20plan%20semanal%2C%20volumen%20muscular%20y%20cardio"
-            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-accent-soft px-3 text-xs font-bold text-accent-ink transition hover:brightness-95"
-          >
-            ✨ Revisar con Coach
-          </Link>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              href="/onboarding"
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-card-2 px-3 text-xs font-semibold text-fg transition hover:bg-line"
+            >
+              🎯 Plan guiado
+            </Link>
+            <Link
+              href="/coach?q=Revisa%20mi%20plan%20semanal%2C%20volumen%20muscular%20y%20cardio"
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-accent-soft px-3 text-xs font-bold text-accent-ink transition hover:brightness-95"
+            >
+              ✨ Coach
+            </Link>
+          </div>
         }
       />
       <Suspense fallback={<div className="h-96 animate-pulse rounded-2xl bg-card-2" />}>

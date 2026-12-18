@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { io } from "next/cache";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { startWorkout } from "@/app/actions";
 import TodayLoading from "./loading";
 import { ActivityForm } from "@/components/ActivityForm";
@@ -13,7 +14,7 @@ import { TodayPlanPanel, TodayPlanProvider, TodayPlanTrigger } from "@/component
 import { Card, LinkButton, cx } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { listStoredCoachInsights } from "@/lib/coach-snapshot";
-import { getCalendar, getOpenSession, getRoutine, getUserGoals, listMealsForDate, listRoutineOptions } from "@/lib/data";
+import { getCalendar, getOpenSession, getRoutine, getUserGoals, getUserOnboarding, listMealsForDate, listRoutineOptions } from "@/lib/data";
 import { startOfWeek, todayISO } from "@/lib/dates";
 import { computeNutritionTargets, isGoalType } from "@/lib/goals";
 import { activityLabel } from "@/lib/kcal";
@@ -139,6 +140,8 @@ export default function TodayPage() {
 
 async function TodayContent() {
   const user = await requireUser();
+  const onboarding = await getUserOnboarding(user.id);
+  if (!onboarding) redirect("/onboarding");
   await io();
   const today = todayISO();
   const [calendar, open, routineOptions, todayMeals, goalRow, coachCards] = await Promise.all([

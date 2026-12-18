@@ -14,6 +14,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { ProfileForm } from "@/components/ProfileForm";
 import { Button, Card, PageHeader } from "@/components/ui";
 import { getUserAiPublicConfig } from "@/lib/ai/provider";
+import { isAdminEmail } from "@/lib/admin";
 import { requireUser, type CurrentUser } from "@/lib/auth";
 import { getUpcomingPlanSlots, getUserGoals, listApiTokens, listBodyWeightLogs } from "@/lib/data";
 import { isGoalType } from "@/lib/goals";
@@ -114,12 +115,24 @@ async function GoalsAndAiSection({ user }: { user: CurrentUser }) {
 
 export default async function ProfilePage() {
   const user = await requireUser();
+  const isAdmin = isAdminEmail(user.email);
   const firstWord = user.name.trim().split(/\s+/)[0] || user.name;
+  const links = isAdmin
+    ? [
+        ...LINKS,
+        {
+          href: "/admin/metricas",
+          label: "Métricas de activación",
+          desc: "Embudo de onboarding, perfiles y uso",
+          emoji: "📊",
+        },
+      ]
+    : LINKS;
   return (
     <div className="space-y-4">
       <PageHeader title={firstWord} subtitle={user.email} />
       <ul className="grid gap-2 sm:grid-cols-2">
-        {LINKS.map((l) => (
+        {links.map((l) => (
           <li key={l.href}>
             <Link href={l.href}>
               <Card className="flex items-center gap-3 p-3.5 transition hover:border-accent">

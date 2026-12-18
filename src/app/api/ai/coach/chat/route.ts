@@ -16,6 +16,7 @@ import { routineView, searchExercises } from "@/lib/api-core";
 import { getCurrentUser } from "@/lib/auth";
 import { cacheTags } from "@/lib/cache-tags";
 import { buildAthleteSnapshot } from "@/lib/coach-snapshot";
+import { trackProductEvent } from "@/lib/product-events";
 import { exerciseHistory, listMealsInRange } from "@/lib/data";
 import { addDays } from "@/lib/dates";
 import { WEEKDAYS } from "@/lib/labels";
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
         .update(s.coachConversations)
         .set({ updatedAt: new Date() })
         .where(eq(s.coachConversations.id, conv.id));
+      await trackProductEvent(user.id, "coach_message_sent", { conversationId: conv.id });
     }
 
     const instructions = [
