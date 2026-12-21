@@ -908,3 +908,58 @@ export async function listMealsInRange(userId: number, from: string, to: string)
     .orderBy(asc(s.mealLogs.date), asc(s.mealLogs.loggedAt));
   return rows.map(toMealRow);
 }
+
+export async function getUserOnboarding(userId: number) {
+  "use cache: remote";
+  cacheLife("days");
+  cacheTag(cacheTags.onboarding(userId));
+  const db = await getDb();
+  const [row] = await db
+    .select()
+    .from(s.userOnboarding)
+    .where(eq(s.userOnboarding.userId, userId));
+  return row ?? null;
+}
+
+export type OnboardingAnswers = {
+  goalType: string;
+  experienceLevel: string;
+  gymDaysPerWeek: number;
+  selectedWeekdays: number[];
+  extraActivityDaysPerWeek: number;
+  extraActivityType: string | null;
+};
+
+/**
+ * Respuestas del último paso por el asistente (onboarding o regeneración del plan), para
+ * prerrellenarlo. La fila de `user_onboarding` guarda solo las de la primera vez.
+ */
+export async function getLatestOnboardingAnswers(userId: number): Promise<OnboardingAnswers | null> {
+  "use cache: remote";
+  cacheLife("days");
+  cacheTag(cacheTags.onboarding(userId));
+  const db = await getDb();
+  const [row] = await db
+    .select({ props: s.productEvents.propsJson })
+    .from(s.productEvents)
+    .where(
+      and(
+        eq(s.productEvents.userId, userId),
+        inArray(s.productEvents.event, ["onboarding_completed", "plan_regenerated"]),
+      ),
+    )
+    .orderBy(desc(s.productEvents.createdAt), desc(s.productEvents.id))
+    .limit(1);
+  const p = row?.props;
+  if (!p) return null;
+  return {
+    goalType: typeof p.goalType === "string" ? p.goalType : "",
+    experienceLevel: typeof p.experienceLevel === "string" ? p.experienceLevel : "",
+    gymDaysPerWeek: typeof p.gymDaysPerWeek === "number" ? p.gymDaysPerWeek : 0,
+    selectedWeekdays: Array.isArray(p.selectedWeekdays)
+      ? p.selectedWeekdays.filter((n): n is number => typeof n === "number")
+      : [],
+    extraActivityDaysPerWeek: typeof p.extraActivityDaysPerWeek === "number" ? p.extraActivityDaysPerWeek : 0,
+    extraActivityType: typeof p.extraActivityType === "string" ? p.extraActivityType : null,
+  };
+}
