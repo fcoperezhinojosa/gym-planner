@@ -2,6 +2,7 @@ import "server-only";
 import { ApiError } from "./api-core";
 import { authenticate, type ApiPrincipal } from "./api-tokens";
 import { TOOLS, runTool } from "./api-tools";
+import { stripNul } from "./parse";
 
 const MAX_BODY = 200_000;
 
@@ -26,7 +27,7 @@ export async function readJson(request: Request): Promise<unknown> {
   if (text.length > MAX_BODY) throw new ApiError(413, "Cuerpo demasiado grande");
   if (!text.trim()) return {};
   try {
-    return JSON.parse(text);
+    return stripNul(JSON.parse(text));
   } catch {
     throw new ApiError(400, "JSON no válido");
   }
@@ -63,10 +64,11 @@ function match(method: string, segments: string[]) {
     if (r.method !== method) continue;
     const parts = r.path.split("/");
     if (parts.length !== segments.length) continue;
+    // Next ya entrega los segmentos decodificados.
     const params: Record<string, string> = {};
     let ok = true;
     parts.forEach((p, i) => {
-      if (p.startsWith(":")) params[p.slice(1)] = decodeURIComponent(segments[i]);
+      if (p.startsWith(":")) params[p.slice(1)] = segments[i];
       else if (p !== segments[i]) ok = false;
     });
     if (ok) return { route: r, params };
@@ -88,13 +90,13 @@ export async function handleRest(request: Request, segments: string[]) {
     if (!principal) return unauthorized();
 
     let args: Record<string, unknown>;
-    if (request.method === "GET") args = Object.fromEntries(new URL(request.url).searchParams);
+    if (request.method === "GET") args = stripNul(Object.fromEntries(new URL(request.url).searchParams));
     else {
       const body = await readJson(request);
       if (typeof body !== "object" || body === null || Array.isArray(body)) throw new ApiError(400, "El cuerpo debe ser un objeto JSON");
       args = body as Record<string, unknown>;
     }
-    Object.assign(args, m.params);
+    Object.assign(args, stripNul(m.params));
     const result = await runTool(m.route.tool, args, { principal, baseUrl: baseUrlOf(request) });
     return json(result, request.method === "POST" ? 201 : 200);
   } catch (e) {
@@ -193,9 +195,15 @@ export async function handleMcp(request: Request) {
     const body = await readJson(request);
     const baseUrl = baseUrlOf(request);
     const batch = Array.isArray(body);
-    const msgs = (batch ? body : [body]) as Rpc[];
+    const invalid = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Petición no válida" } };
+    const msgs = (batch ? body : [body]) as (Rpc | null)[];
+    if (msgs.length === 0) return json(invalid, 400);
     const out: unknown[] = [];
     for (const m of msgs) {
+      if (typeof m !== "object" || m === null || Array.isArray(m)) {
+        out.push(invalid);
+        continue;
+      }
       if (m.id === undefined || m.id === null) continue; // notificaciones: sin respuesta
       out.push(await rpc(m, principal, baseUrl));
     }

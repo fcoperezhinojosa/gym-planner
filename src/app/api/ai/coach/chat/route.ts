@@ -16,6 +16,7 @@ import { routineView, searchExercises } from "@/lib/api-core";
 import { getCurrentUser } from "@/lib/auth";
 import { cacheTags } from "@/lib/cache-tags";
 import { buildAthleteSnapshot } from "@/lib/coach-snapshot";
+import { stripNul } from "@/lib/parse";
 import { trackProductEvent } from "@/lib/product-events";
 import { exerciseHistory, listMealsInRange } from "@/lib/data";
 import { addDays } from "@/lib/dates";
@@ -33,12 +34,15 @@ export async function POST(req: Request) {
 
   let body: { messages?: UIMessage[] };
   try {
-    body = await req.json();
+    body = stripNul(await req.json());
   } catch {
     return Response.json({ error: "JSON no válido" }, { status: 400 });
   }
 
-  const incoming = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
+  const incoming = Array.isArray(body?.messages) ? body.messages.slice(-16) : [];
+  if (!incoming.every((m) => (m?.role === "user" || m?.role === "assistant") && Array.isArray(m.parts) && m.parts.every((p) => typeof p?.type === "string"))) {
+    return Response.json({ error: "Mensajes no válidos" }, { status: 400 });
+  }
   if (incoming.length === 0) {
     return Response.json({ error: "Sin mensajes" }, { status: 400 });
   }

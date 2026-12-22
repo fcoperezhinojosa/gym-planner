@@ -65,5 +65,9 @@ export function formatShort(iso: string): string {
 }
 
 export function isValidISODate(s: unknown): s is string {
-  return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(toUTC(s).getTime());
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  // `Date` convierte 2026-02-31 en 3 de marzo; Postgres la rechaza. El margen de años deja sitio a sumar meses.
+  if (s < "1900-01-01" || s > "2999-12-31") return false;
+  const d = toUTC(s);
+  return !Number.isNaN(d.getTime()) && fromUTC(d) === s;
 }

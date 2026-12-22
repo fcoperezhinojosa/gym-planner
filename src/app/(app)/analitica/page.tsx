@@ -32,7 +32,7 @@ export default function AnalyticsPage() {
 
 async function AnalyticsContent() {
   const user = await requireUser();
-  const today = await getToday();
+  const today = await getToday(user.reminderTimeZone);
   const thisWeek = startOfWeek(today);
   const from = addDays(thisWeek, -7 * (WEEKS - 1));
   // Balance energético: hasta 6 meses atrás (lo máximo que muestra la vista "Mes").

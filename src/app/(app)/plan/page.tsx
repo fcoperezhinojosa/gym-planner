@@ -13,11 +13,13 @@ export const metadata: Metadata = { title: "Plan semanal" };
 async function PlanEditorSection({
   plan,
   routines,
+  timeZone,
 }: {
   plan: Awaited<ReturnType<typeof getActivePlan>>;
   routines: Awaited<ReturnType<typeof listRoutineOptions>>;
+  timeZone: string;
 }) {
-  const today = await getToday();
+  const today = await getToday(timeZone);
   return (
     <PlanEditor
       plan={plan}
@@ -70,7 +72,7 @@ export default async function PlanPage() {
         }
       />
       <Suspense fallback={<div className="h-96 animate-pulse rounded-2xl bg-card-2" />}>
-        <PlanEditorSection plan={plan} routines={routines} />
+        <PlanEditorSection plan={plan} routines={routines} timeZone={user.reminderTimeZone} />
       </Suspense>
     </div>
   );

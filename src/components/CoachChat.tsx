@@ -66,9 +66,13 @@ export default function CoachChat({
           disabled={clearing || isBusy}
           onClick={() =>
             startClear(async () => {
-              await clearCoachChat();
-              setMessages([]);
-              toast("Conversación reiniciada");
+              try {
+                await clearCoachChat();
+                setMessages([]);
+                toast("Conversación reiniciada");
+              } catch {
+                toast("No se pudo reiniciar la conversación", "danger");
+              }
             })
           }
           className="cursor-pointer text-xs font-semibold text-muted hover:text-fg"

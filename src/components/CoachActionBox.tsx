@@ -46,7 +46,7 @@ export function ActionProposalBox({
           disabled={pending}
           onClick={() =>
             start(async () => {
-              const res = await applyCoachAction(action, insightId);
+              const res = await applyCoachAction(action, insightId).catch(() => ({ ok: false, message: undefined, error: "No se pudo aplicar el cambio" }));
               if (!res.ok) {
                 toast(res.error ?? "No se pudo aplicar el cambio", "danger");
                 return;

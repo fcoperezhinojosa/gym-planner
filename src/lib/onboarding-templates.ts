@@ -1,5 +1,6 @@
 import { GOAL_OPTIONS, isGoalType, type GoalType } from "./goals";
 import { ACTIVITY_TYPES } from "./kcal";
+import { own } from "./parse";
 
 export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
 
@@ -728,7 +729,7 @@ export function buildOnboardingPlan(input: OnboardingPlanInput): GeneratedOnboar
     extraActivityDaysPerWeek > 0 &&
     input.extraActivityType &&
     input.extraActivityType !== "gym" &&
-    ACTIVITY_TYPES[input.extraActivityType]
+    own(ACTIVITY_TYPES, input.extraActivityType)
       ? input.extraActivityType
       : extraActivityDaysPerWeek > 0
         ? "running"

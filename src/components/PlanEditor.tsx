@@ -24,12 +24,21 @@ export function PlanEditor({ plan, routines, today, currentWeek }: { plan: Plan;
 
   const settings = (
     <form
-      action={(f) =>
+      // Al cambiar el plan guardado se remonta con sus valores. Con `action`, React resetearía
+      // el formulario y el selector mostraría un ciclo distinto del guardado.
+      key={plan ? `${plan.name}|${plan.startDate}|${plan.cycleWeeks}` : "nuevo"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
         start(async () => {
-          await savePlan(f);
-          toast("Plan guardado");
-        })
-      }
+          try {
+            await savePlan(data);
+            toast("Plan guardado");
+          } catch {
+            toast("No se pudo guardar el plan", "danger");
+          }
+        });
+      }}
       className="grid gap-3 sm:grid-cols-[1fr_10rem_8rem_auto] sm:items-end"
     >
       <div>
@@ -43,7 +52,7 @@ export function PlanEditor({ plan, routines, today, currentWeek }: { plan: Plan;
       <div>
         <label className={label} htmlFor="cycle">Semanas del ciclo</label>
         <select id="cycle" name="cycleWeeks" className={input} defaultValue={plan?.cycleWeeks ?? 2}>
-          {[1, 2, 3, 4, 5, 6, 8].map((n) => (
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
             <option key={n} value={n}>{n === 1 ? "1 (igual siempre)" : `${n} (${Array.from({ length: n }, (_, i) => weekLetter(i)).join("/")})`}</option>
           ))}
         </select>

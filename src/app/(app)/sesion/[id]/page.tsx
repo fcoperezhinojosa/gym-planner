@@ -5,6 +5,7 @@ import { BackLink } from "@/components/BackLink";
 import { SessionRunner } from "@/components/SessionRunner";
 import { PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { parseDbId } from "@/lib/parse";
 import { getSessionDetail, lastSetsByExercise, listRoutineExerciseIds } from "@/lib/data";
 import { safeBackHref, safeBackLabel } from "@/lib/navigation";
 import SessionLoading from "./loading";
@@ -21,8 +22,8 @@ export default function SessionPage({ params, searchParams }: PageProps<"/sesion
 
 async function SessionContent({ params, searchParams }: Pick<PageProps<"/sesion/[id]">, "params" | "searchParams">) {
   const [user, { id }, sp] = await Promise.all([requireUser(), params, searchParams]);
-  const sessionId = Number(id);
-  if (!Number.isInteger(sessionId)) notFound();
+  const sessionId = parseDbId(id);
+  if (sessionId === null) notFound();
   const session = await getSessionDetail(user.id, sessionId);
   if (!session) notFound();
   const [last, routineExerciseIds] = await Promise.all([

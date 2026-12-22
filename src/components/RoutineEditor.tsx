@@ -69,7 +69,15 @@ export function RoutineEditor({ routine }: { routine: RoutineDetail }) {
               key={c}
               type="button"
               aria-label={`Color ${c}`}
-              onClick={() => start(() => updateRoutine(routine.id, { color: c }))}
+              onClick={() =>
+                start(async () => {
+                  try {
+                    await updateRoutine(routine.id, { color: c });
+                  } catch {
+                    toast("No se pudo cambiar el color", "danger");
+                  }
+                })
+              }
               className="h-7 w-7 cursor-pointer rounded-full transition-transform active:scale-95"
               style={{ background: c, outline: routine.color === c ? `3px solid ${c}55` : undefined, outlineOffset: 2 }}
             />
@@ -90,7 +98,15 @@ export function RoutineEditor({ routine }: { routine: RoutineDetail }) {
           first={i === 0}
           last={i === routine.exercises.length - 1}
           registerCancel={registerCancel}
-          onMove={(dir) => start(() => moveRoutineExercise(ex.id, dir))}
+          onMove={(dir) =>
+            start(async () => {
+              try {
+                await moveRoutineExercise(ex.id, dir);
+              } catch {
+                toast("No se pudo mover el ejercicio", "danger");
+              }
+            })
+          }
           onRemove={() => setRemovingEx({ id: ex.id, name: ex.name })}
         />
       ))}
@@ -119,7 +135,22 @@ export function RoutineEditor({ routine }: { routine: RoutineDetail }) {
       </div>
 
       <div className="flex justify-between pt-4">
-        <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => start(() => duplicateRoutine(routine.id))}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              try {
+                await duplicateRoutine(routine.id);
+              } catch (err) {
+                if (isRedirectError(err)) throw err;
+                toast("No se pudo duplicar la rutina", "danger");
+              }
+            })
+          }
+        >
           Duplicar
         </Button>
         <Button type="button" variant="danger" size="sm" disabled={pending} onClick={() => setConfirmDelete(true)}>

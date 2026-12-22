@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
 import { RoutineEditor } from "@/components/RoutineEditor";
 import { requireUser } from "@/lib/auth";
+import { parseDbId } from "@/lib/parse";
 import { getRoutine } from "@/lib/data";
 import RoutineLoading from "./loading";
 
@@ -22,8 +23,8 @@ export default function RoutinePage({ params }: PageProps<"/rutinas/[id]">) {
 
 async function RoutineContent({ params }: Pick<PageProps<"/rutinas/[id]">, "params">) {
   const [user, { id }] = await Promise.all([requireUser(), params]);
-  const routineId = Number(id);
-  if (!Number.isInteger(routineId)) notFound();
+  const routineId = parseDbId(id);
+  if (routineId === null) notFound();
   const routine = await getRoutine(user.id, routineId);
   if (!routine) notFound();
   return <RoutineEditor key={routine.id} routine={routine} />;
