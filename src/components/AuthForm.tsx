@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { login, register } from "@/app/actions";
 import {
+  BOOT_STEP_1_MS,
+  BOOT_STEP_2_MS,
   createAndStoreBootConfig,
   markSessionBootStart,
   readOrCreateBootConfig,
@@ -22,11 +24,11 @@ function PendingAuthLoader({ message }: { message: string }) {
     const t1 = setTimeout(() => {
       writeSessionBootSteps(1);
       setCompletedSteps(1);
-    }, 420);
+    }, BOOT_STEP_1_MS);
     const t2 = setTimeout(() => {
       writeSessionBootSteps(2);
       setCompletedSteps(2);
-    }, 860);
+    }, BOOT_STEP_2_MS);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);

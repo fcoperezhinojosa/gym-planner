@@ -306,7 +306,7 @@ export function SessionLoadingScreen({
       aria-busy={!fadingOut}
       aria-label={subtitle}
       className={cx(
-        "fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#f8f9fd] px-6 text-[#0e1530] select-none transition-all duration-300 ease-out",
+        "fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#f8f9fd] px-6 text-[#0e1530] select-none transition-all duration-200 ease-out",
         fadingOut ? "pointer-events-none scale-[0.985] opacity-0" : "scale-100 opacity-100",
         className,
       )}

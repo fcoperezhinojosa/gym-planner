@@ -10,7 +10,9 @@ const VERSION = "v6";
 const SHELL = `shell-${VERSION}`;
 const PAGES = `pages-${VERSION}`;
 const STATIC = `static-${VERSION}`;
-const IMAGES = `images-${VERSION}`;
+const IMAGES = "images-v7"; // v7: las imágenes pasan de GitHub raw a jsDelivr
+
+const IMAGE_CDN = "cdn.jsdelivr.net";
 
 /** Descarga /boot y precachea sus CSS/JS estáticos para que pinte e hidrate sin esperar a la red. */
 async function warmBootShell() {
@@ -87,15 +89,17 @@ self.addEventListener("activate", (event) => {
     (async () => {
       const keep = new Set([SHELL, PAGES, STATIC, IMAGES]);
       for (const key of await caches.keys()) if (!keep.has(key)) await caches.delete(key);
+      // El navegador pide la página mientras arranca el service worker, en vez de después.
+      await self.registration.navigationPreload?.enable().catch(() => {});
       await self.clients.claim();
     })(),
   );
 });
 
-async function networkFirstPage(request) {
+async function networkFirstPage(request, preload) {
   const cache = await caches.open(PAGES);
   try {
-    const res = await fetch(request);
+    const res = (await preload) || (await fetch(request));
     if (res.ok && !res.redirected) cache.put(request, res.clone());
     return res;
   } catch {
@@ -133,6 +137,7 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     if (url.origin === self.location.origin && url.pathname === "/boot") {
       event.waitUntil(warmBootShell());
+      event.waitUntil(Promise.resolve(event.preloadResponse).catch(() => {}));
       event.respondWith(
         caches
           .open(SHELL)
@@ -142,7 +147,7 @@ self.addEventListener("fetch", (event) => {
       );
       return;
     }
-    event.respondWith(networkFirstPage(request));
+    event.respondWith(networkFirstPage(request, event.preloadResponse));
     return;
   }
   if (url.origin === self.location.origin && url.pathname.startsWith("/_next/static/")) {
@@ -152,8 +157,10 @@ self.addEventListener("fetch", (event) => {
   if (url.origin === self.location.origin && /^\/(icon|apple-icon)/.test(url.pathname)) {
     return;
   }
-  if (request.destination === "image" || url.hostname === "raw.githubusercontent.com") {
-    event.respondWith(cacheFirst(request, IMAGES).catch(() => Response.error()));
+  if (request.destination === "image" || url.hostname === IMAGE_CDN) {
+    // Con CORS la respuesta no es opaca: Chrome no le reserva varios MB de cuota por imagen.
+    const req = url.hostname === IMAGE_CDN ? new Request(request.url, { mode: "cors", credentials: "omit" }) : request;
+    event.respondWith(cacheFirst(req, IMAGES).catch(() => Response.error()));
   }
 });
 

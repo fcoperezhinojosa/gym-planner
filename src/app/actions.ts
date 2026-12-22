@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { refresh, updateTag } from "next/cache";
 import { RedirectType, redirect } from "next/navigation";
+import { after } from "next/server";
 import { getDb, schema as s, type DB } from "@/db";
 import { endSession, requireUser, startSession } from "@/lib/auth";
 import { isValidISODate, todayISO } from "@/lib/dates";
@@ -31,9 +32,14 @@ import { encryptSecret, maskApiKey } from "@/lib/ai/crypto";
 import { DEFAULT_GEMINI_MODEL, formatAiError, resolveUserModel, verifyGeminiConnection } from "@/lib/ai/provider";
 import { applyOnboardingPlanDb, ONBOARDING_VERSION, skipOnboardingDb } from "@/lib/onboarding-service";
 import { isExperienceLevel, type ExperienceLevel } from "@/lib/onboarding-templates";
-import { trackProductEvent } from "@/lib/product-events";
+import { trackProductEvent, type ProductEventName } from "@/lib/product-events";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
+
+/** Registra el evento después de responder: la analítica no debe retrasar al usuario. */
+function trackAfter(userId: number, event: ProductEventName, props: Record<string, unknown> = {}) {
+  after(() => trackProductEvent(userId, event, props));
+}
 
 const num = (v: FormDataEntryValue | null, fallback = 0) => {
   const n = Number(String(v ?? "").replace(",", "."));
@@ -314,6 +320,7 @@ export async function moveRoutineExercise(reId: number, dir: -1 | 1) {
       .where(inArray(s.routineExercises.id, updates.map((u) => u.id)));
   }
   updateTag(cacheTags.routine(routineId));
+  updateTag(cacheTags.routines(user.id)); // el resumen del Coach respeta el orden de los ejercicios
   refresh();
 }
 
@@ -356,7 +363,7 @@ export async function savePlan(form: FormData) {
   }
   updateTag(cacheTags.plan(user.id));
   updateTag(cacheTags.calendar(user.id));
-  await trackProductEvent(user.id, "plan_saved", { cycleWeeks });
+  trackAfter(user.id, "plan_saved", { cycleWeeks });
   refresh();
 }
 
@@ -569,34 +576,40 @@ export async function startWorkout(routineId: number | null, date?: string) {
   const day = date && isValidISODate(date) ? date : todayISO();
   // Evita sesiones duplicadas por doble pulsación rápida.
   const recentCutoff = new Date(Date.now() - 10_000);
-  const [recent] = await db
-    .select({ id: s.workoutSessions.id })
-    .from(s.workoutSessions)
-    .where(
-      and(
-        eq(s.workoutSessions.userId, user.id),
-        eq(s.workoutSessions.date, day),
-        isNull(s.workoutSessions.endedAt),
-        gte(s.workoutSessions.startedAt, recentCutoff),
-        routineId === null ? isNull(s.workoutSessions.routineId) : eq(s.workoutSessions.routineId, routineId),
-      ),
-    )
-    .orderBy(desc(s.workoutSessions.startedAt))
-    .limit(1);
+  const [[recent], [routine], exs] = await Promise.all([
+    db
+      .select({ id: s.workoutSessions.id })
+      .from(s.workoutSessions)
+      .where(
+        and(
+          eq(s.workoutSessions.userId, user.id),
+          eq(s.workoutSessions.date, day),
+          isNull(s.workoutSessions.endedAt),
+          gte(s.workoutSessions.startedAt, recentCutoff),
+          routineId === null ? isNull(s.workoutSessions.routineId) : eq(s.workoutSessions.routineId, routineId),
+        ),
+      )
+      .orderBy(desc(s.workoutSessions.startedAt))
+      .limit(1),
+    routineId
+      ? db.select().from(s.routines).where(and(eq(s.routines.id, routineId), eq(s.routines.userId, user.id)))
+      : Promise.resolve([]),
+    routineId
+      ? db
+          .select()
+          .from(s.routineExercises)
+          .where(eq(s.routineExercises.routineId, routineId))
+          .orderBy(asc(s.routineExercises.position), asc(s.routineExercises.id))
+      : Promise.resolve([]),
+  ]);
   if (recent) redirect(`/sesion/${recent.id}`);
 
   let name = "Entrenamiento libre";
   let template: { exerciseId: string; restSeconds: number; notes: string | null; sets: { reps: number; weightKg: number; type: string }[] }[] = [];
   let last = new Map<string, { date: string; sets: { reps: number; weightKg: number; completed: boolean }[] }>();
   if (routineId) {
-    const [r] = await db.select().from(s.routines).where(and(eq(s.routines.id, routineId), eq(s.routines.userId, user.id)));
-    if (!r) throw new Error("Rutina no encontrada");
-    name = r.name;
-    const exs = await db
-      .select()
-      .from(s.routineExercises)
-      .where(eq(s.routineExercises.routineId, routineId))
-      .orderBy(asc(s.routineExercises.position), asc(s.routineExercises.id));
+    if (!routine) throw new Error("Rutina no encontrada");
+    name = routine.name;
     if (exs.length) {
       const [sets, lastMap] = await Promise.all([
         db.select().from(s.routineSets).where(inArray(s.routineSets.routineExerciseId, exs.map((e) => e.id))).orderBy(asc(s.routineSets.position)),
@@ -636,7 +649,7 @@ export async function startWorkout(routineId: number | null, date?: string) {
   }
   updateTag(cacheTags.openSession(user.id));
   updateTag(cacheTags.calendar(user.id));
-  await trackProductEvent(user.id, "workout_started", { routineId: routineId ?? null });
+  trackAfter(user.id, "workout_started", { routineId: routineId ?? null });
   redirect(`/sesion/${session.id}`);
 }
 
@@ -830,7 +843,7 @@ export async function finishWorkout(
     updateTag(cacheTags.routineOptions(user.id));
   }
   if (!wasFinished) {
-    await trackProductEvent(user.id, "workout_completed", {
+    trackAfter(user.id, "workout_completed", {
       sessionId,
       routineId: session.routineId ?? null,
       durationMin,
@@ -922,7 +935,7 @@ export async function logActivity(_: FormState, form: FormData): Promise<FormSta
   updateTag(cacheTags.activities(user.id));
   updateTag(cacheTags.calendar(user.id));
   updateTag(cacheTags.energy(user.id));
-  await trackProductEvent(user.id, "activity_logged", { type, durationMin, intensity });
+  trackAfter(user.id, "activity_logged", { type, durationMin, intensity });
   refresh();
   return { ok: true };
 }
@@ -1315,7 +1328,7 @@ export async function saveMealLog(payload: SaveMealPayload): Promise<{ ok: boole
   updateTag(cacheTags.meals(user.id));
   updateTag(cacheTags.energy(user.id));
   updateTag(cacheTags.coach(user.id));
-  await trackProductEvent(user.id, "meal_logged", { mealType, source: payload.source ?? "manual" });
+  trackAfter(user.id, "meal_logged", { mealType, source: payload.source ?? "manual" });
   refresh();
   return { ok: true };
 }
@@ -1504,13 +1517,13 @@ export async function trackOnboardingEvent(
   const user = await requireUser();
   if (event === "onboarding_step_completed") {
     const cleanStep = clamp(Math.round(Number(step) || 1), 1, 5);
-    await trackProductEvent(user.id, "onboarding_step_completed", {
+    trackAfter(user.id, "onboarding_step_completed", {
       version: ONBOARDING_VERSION,
       step: cleanStep,
     });
     return;
   }
-  await trackProductEvent(user.id, "onboarding_started", { version: ONBOARDING_VERSION });
+  trackAfter(user.id, "onboarding_started", { version: ONBOARDING_VERSION });
 }
 
 export type CompleteOnboardingPayload = {

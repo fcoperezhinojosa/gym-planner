@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { io } from "next/cache";
 import Link from "next/link";
 import { PlanEditor } from "@/components/PlanEditor";
 import { PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getActivePlan, listRoutineOptions } from "@/lib/data";
-import { todayISO } from "@/lib/dates";
 import { weekIndexFor } from "@/lib/schedule";
+import { getToday } from "@/lib/today";
 
 export const metadata: Metadata = { title: "Plan semanal" };
 
@@ -18,8 +17,7 @@ async function PlanEditorSection({
   plan: Awaited<ReturnType<typeof getActivePlan>>;
   routines: Awaited<ReturnType<typeof listRoutineOptions>>;
 }) {
-  await io();
-  const today = todayISO();
+  const today = await getToday();
   return (
     <PlanEditor
       plan={plan}

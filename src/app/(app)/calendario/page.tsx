@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { io } from "next/cache";
 import { CalendarView } from "@/components/CalendarView";
 import { requireUser } from "@/lib/auth";
 import { getCalendar, listRoutineOptions } from "@/lib/data";
-import { addDays, daysInMonth, isValidISODate, isoWeekday, startOfMonth, todayISO } from "@/lib/dates";
+import { addDays, daysInMonth, isValidISODate, isoWeekday, startOfMonth } from "@/lib/dates";
+import { getToday } from "@/lib/today";
 import { dayDone, summarizeDays } from "@/lib/week";
 import CalendarLoading from "./loading";
 
@@ -20,8 +20,7 @@ export default function CalendarPage({ searchParams }: PageProps<"/calendario">)
 
 async function CalendarContent({ searchParams }: Pick<PageProps<"/calendario">, "searchParams">) {
   const [user, sp] = await Promise.all([requireUser(), searchParams]);
-  await io();
-  const today = todayISO();
+  const today = await getToday();
   const selected = isValidISODate(sp.d) ? sp.d : today;
   const month = isValidISODate(sp.m) ? startOfMonth(sp.m) : startOfMonth(selected);
   const moveParam = isValidISODate(sp.move) && sp.move >= today ? sp.move : null;

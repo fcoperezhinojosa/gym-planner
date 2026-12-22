@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
+  BOOT_STEP_1_MS,
+  BOOT_STEP_2_MS,
   SESSION_BOOT_VARIANT_ATTR,
   isSessionBooted,
   markSessionBootStart,
@@ -11,9 +13,6 @@ import {
   writeSessionBootSteps,
 } from "@/lib/boot-loader";
 import { SessionLoadingScreen } from "./SessionLoadingScreen";
-
-const STEP_1_MS = 450;
-const STEP_2_MS = 920;
 
 const noopSubscribe = () => () => {};
 
@@ -45,12 +44,12 @@ export function BootRedirect() {
     const t1 = setTimeout(() => {
       writeSessionBootSteps(1);
       setCompletedSteps(1);
-    }, STEP_1_MS);
+    }, BOOT_STEP_1_MS);
 
     const t2 = setTimeout(() => {
       writeSessionBootSteps(2);
       setCompletedSteps(2);
-    }, STEP_2_MS);
+    }, BOOT_STEP_2_MS);
 
     // Lanza la carga real de "/" en paralelo sin sustituir el historial (Botón atrás limpio).
     if (!navigator.onLine) {

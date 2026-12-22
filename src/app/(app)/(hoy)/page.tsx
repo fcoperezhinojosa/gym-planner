@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { io } from "next/cache";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { startWorkout } from "@/app/actions";
@@ -15,13 +14,14 @@ import { Card, LinkButton, cx } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { listStoredCoachInsights } from "@/lib/coach-snapshot";
 import { getCalendar, getOpenSession, getRoutine, getUserGoals, getUserOnboarding, listMealsForDate, listRoutineOptions } from "@/lib/data";
-import { startOfWeek, todayISO } from "@/lib/dates";
+import { startOfWeek } from "@/lib/dates";
 import { computeNutritionTargets, isGoalType } from "@/lib/goals";
 import { activityLabel } from "@/lib/kcal";
 import { MONTHS, WEEKDAYS, WEEKDAYS_SHORT } from "@/lib/labels";
 import { summarizeDailyMeals } from "@/lib/meals";
 import { withBackParams } from "@/lib/navigation";
 import { weekLetter } from "@/lib/schedule";
+import { getToday } from "@/lib/today";
 import { dayDone, summarizeDays } from "@/lib/week";
 
 // Reparto de kcal por actividad (la primera es la más oscura).
@@ -140,11 +140,9 @@ export default function TodayPage() {
 
 async function TodayContent() {
   const user = await requireUser();
-  const onboarding = await getUserOnboarding(user.id);
-  if (!onboarding) redirect("/onboarding");
-  await io();
-  const today = todayISO();
-  const [calendar, open, routineOptions, todayMeals, goalRow, coachCards] = await Promise.all([
+  const today = await getToday();
+  const [onboarding, calendar, open, routineOptions, todayMeals, goalRow, coachCards] = await Promise.all([
+    getUserOnboarding(user.id),
     getCalendar(user.id, startOfWeek(today), 8),
     getOpenSession(user.id),
     listRoutineOptions(user.id),
@@ -152,6 +150,7 @@ async function TodayContent() {
     getUserGoals(user.id),
     listStoredCoachInsights(user.id),
   ]);
+  if (!onboarding) redirect("/onboarding");
   const topInsight = coachCards[0] ?? null;
   const mealSum = summarizeDailyMeals(todayMeals);
   const targets = computeNutritionTargets({
@@ -408,7 +407,6 @@ async function TodayContent() {
                 <Link
                   key={x.date}
                   href={`/calendario?d=${x.date}`}
-                  prefetch={true}
                   aria-label={`${WEEKDAYS[i]}: ${isDone ? "hecho" : dayTitle(x.planned)}`}
                   className="flex flex-col items-center gap-1.5"
                 >

@@ -1,24 +1,22 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { io } from "next/cache";
 import Link from "next/link";
 import { MealsTracker } from "@/components/MealsTracker";
 import { PageHeader } from "@/components/ui";
 import { getUserAiPublicConfig } from "@/lib/ai/provider";
 import { requireUser } from "@/lib/auth";
 import { getEnergyDays, getUserGoals, listFavoriteMeals, listMealsForDate } from "@/lib/data";
-import { addDays, isValidISODate, isoWeekday, todayISO } from "@/lib/dates";
+import { addDays, isValidISODate, isoWeekday } from "@/lib/dates";
 import { computeNutritionTargets, isGoalType } from "@/lib/goals";
 import { MONTHS, WEEKDAYS } from "@/lib/labels";
+import { getToday } from "@/lib/today";
 import MealsLoading from "./loading";
 
 export const metadata: Metadata = { title: "Comidas" };
 
 async function MealsContent({ searchParams }: { searchParams: Promise<{ d?: string }> }) {
-  const user = await requireUser();
-  await io();
-  const params = await searchParams;
-  const today = todayISO(new Date(), user.reminderTimeZone);
+  const [user, params] = await Promise.all([requireUser(), searchParams]);
+  const today = await getToday(user.reminderTimeZone);
   const selectedDate = params.d && isValidISODate(params.d) && params.d <= today ? params.d : today;
 
   const [meals, favorites, goalRow, aiConfig, recentEnergy] = await Promise.all([

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { io } from "next/cache";
 import Link from "next/link";
 import { QuickActivityCard, QuickIntakeCard } from "@/components/DailyCheckinForms";
 import { DeleteActivityButton } from "@/components/DeleteActivityButton";
@@ -8,17 +7,17 @@ import { DeleteWorkoutButton } from "@/components/DeleteWorkoutButton";
 import { Card, PageHeader, cx } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getCalendarAndEnergy } from "@/lib/data";
-import { isoWeekday, todayISO } from "@/lib/dates";
+import { isoWeekday } from "@/lib/dates";
 import { activityEmoji, activityLabel } from "@/lib/kcal";
 import { MONTHS, WEEKDAYS } from "@/lib/labels";
+import { getToday } from "@/lib/today";
 import DailyCheckinLoading from "./loading";
 
 export const metadata: Metadata = { title: "Cierre del día" };
 
 async function DailyCheckinContent() {
   const user = await requireUser();
-  await io();
-  const today = todayISO(new Date(), user.reminderTimeZone);
+  const today = await getToday(user.reminderTimeZone);
   const { calendar, energy } = await getCalendarAndEnergy(user.id, today, 1, today, 1);
   const day = calendar[0];
   const energyDay = energy[0];

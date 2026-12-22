@@ -2,6 +2,11 @@
 
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import {
+  BOOT_FADE_OUT_MS,
+  BOOT_MIN_MS,
+  BOOT_STEP_1_MS,
+  BOOT_STEP_2_MS,
+  BOOT_VICTORY_HOLD_MS,
   SESSION_BOOT_ATTR,
   SESSION_BOOT_VARIANT_ATTR,
   isSessionBooted,
@@ -14,28 +19,11 @@ import {
 } from "@/lib/boot-loader";
 import { SessionLoadingScreen } from "./SessionLoadingScreen";
 
-const STEP_1_MS = 450;
-const STEP_2_MS = 920;
-const STEP_3_MIN_MS = 1380;
-const PWA_SPLASH_OFFSET_MS = 450;
-const VICTORY_HOLD_MS = 420;
-const FADE_OUT_MS = 320;
 const SAFETY_TIMEOUT_MS = 15000;
 
 type Phase = "visible" | "exiting" | "done";
 
 const noopSubscribe = () => () => {};
-
-function isStandalonePWA(): boolean {
-  try {
-    return (
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone === true
-    );
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Se ejecuta únicamente una vez por sesión (al abrir sesión o entrar desde login/registro).
@@ -65,7 +53,6 @@ export function SessionBootOverlay() {
 
     const loginStart = readSessionBootStart();
     const carriedSteps = readSessionBootSteps();
-    const pwaOffset = loginStart === null && isStandalonePWA() ? PWA_SPLASH_OFFSET_MS : 0;
 
     let routeReady = false;
     let step3MinElapsed = false;
@@ -90,7 +77,7 @@ export function SessionBootOverlay() {
       timers.push(
         setTimeout(() => {
           if (!disposed) setPhase("exiting");
-        }, VICTORY_HOLD_MS),
+        }, BOOT_VICTORY_HOLD_MS),
       );
     };
 
@@ -118,7 +105,7 @@ export function SessionBootOverlay() {
         timers.push(
           setTimeout(() => {
             advanceTo(1);
-          }, Math.max(0, STEP_1_MS + pwaOffset - elapsed)),
+          }, Math.max(0, BOOT_STEP_1_MS - elapsed)),
         );
       }
 
@@ -126,7 +113,7 @@ export function SessionBootOverlay() {
         timers.push(
           setTimeout(() => {
             advanceTo(2);
-          }, Math.max(carriedSteps >= 1 ? 180 : 120, STEP_2_MS + pwaOffset - elapsed)),
+          }, Math.max(0, BOOT_STEP_2_MS - elapsed)),
         );
       }
 
@@ -134,7 +121,7 @@ export function SessionBootOverlay() {
         setTimeout(() => {
           step3MinElapsed = true;
           tryFinish();
-        }, Math.max(260, STEP_3_MIN_MS + pwaOffset - elapsed)),
+        }, Math.max(0, BOOT_MIN_MS - elapsed)),
       );
 
       timers.push(
@@ -189,7 +176,7 @@ export function SessionBootOverlay() {
     const doneTimer = setTimeout(() => {
       markSessionBooted();
       setPhase("done");
-    }, FADE_OUT_MS);
+    }, BOOT_FADE_OUT_MS);
     return () => clearTimeout(doneTimer);
   }, [phase]);
 
