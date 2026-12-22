@@ -77,6 +77,7 @@ export function Nav({ userName }: { userName?: string | null }) {
             <Link
               key={it.href}
               href={it.href}
+              prefetch={true}
               className={cx(
                 "flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
                 isActive(path, it.href) ? "bg-accent-soft font-semibold text-accent-ink" : "text-muted hover:bg-card-2 hover:text-fg",
@@ -113,6 +114,7 @@ export function Nav({ userName }: { userName?: string | null }) {
             <Link
               key={it.href}
               href={it.href}
+              prefetch={true}
               className={cx(
                 "flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium transition-colors",
                 active ? "font-semibold text-accent-text" : "text-muted",

@@ -1,21 +1,21 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { io } from "next/cache";
 import { ActivityForm } from "@/components/ActivityForm";
 import { DeleteActivityButton } from "@/components/DeleteActivityButton";
 import { Card, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { listActivities } from "@/lib/data";
-import { formatShort, todayISO } from "@/lib/dates";
+import { formatShort } from "@/lib/dates";
 import { INTENSITIES, activityEmoji, activityLabel, type Intensity } from "@/lib/kcal";
+import { getToday } from "@/lib/today";
 
 export const metadata: Metadata = { title: "Actividades" };
 
 async function ActivityFormCard({ bodyWeightKg, heightCm }: { bodyWeightKg: number; heightCm: number | null }) {
-  await io();
+  const today = await getToday();
   return (
     <Card className="p-4">
-      <ActivityForm today={todayISO()} bodyWeightKg={bodyWeightKg} heightCm={heightCm} />
+      <ActivityForm today={today} bodyWeightKg={bodyWeightKg} heightCm={heightCm} />
     </Card>
   );
 }

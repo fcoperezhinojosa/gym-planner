@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { ExerciseLite } from "./data";
 
 const STORAGE_KEY = "gym-planner:exercises-catalog:v1";
@@ -46,14 +46,6 @@ function getCachedSnapshot(): ExerciseLite[] | null {
     return memoryCache;
   }
   return null;
-}
-
-/** Pre-calienta la caché del navegador cuando el catálogo ya llegó por RSC. */
-export function seedExerciseCatalogCache(data: ExerciseLite[]) {
-  memoryCache = data;
-  lastFetchedAt = Date.now();
-  const prev = readStorage();
-  writeStorage({ etag: prev?.etag, data });
 }
 
 export async function fetchExerciseCatalog(force = false): Promise<ExerciseLite[]> {
@@ -144,4 +136,29 @@ export function useExerciseCatalog(provided?: ExerciseLite[]) {
     error: provided ? false : error,
     retry,
   };
+}
+
+const noopSubscribe = () => () => {};
+
+/**
+ * Catálogo completo para la página de ejercicios, o `null` mientras no lo tenga el navegador.
+ * Usa al instante la copia local y revalida siempre (304 sin cuerpo si no ha cambiado).
+ */
+export function useFullExerciseCatalog(): { exercises: ExerciseLite[] | null; error: boolean; retry: () => void } {
+  const cached = useSyncExternalStore(noopSubscribe, getCachedSnapshot, () => null);
+  const [fresh, setFresh] = useState<ExerciseLite[] | null>(null);
+  const [error, setError] = useState(false);
+
+  const load = useCallback(() => {
+    fetchExerciseCatalog(true)
+      .then((data) => {
+        setFresh(data);
+        setError(false);
+      })
+      .catch(() => setError(true));
+  }, []);
+
+  useEffect(load, [load]);
+
+  return { exercises: fresh ?? cached, error, retry: load };
 }

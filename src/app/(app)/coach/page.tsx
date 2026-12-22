@@ -1,25 +1,24 @@
 import type { Metadata } from "next";
 import type { UIMessage } from "ai";
 import { Suspense } from "react";
-import { io } from "next/cache";
 import Link from "next/link";
 import { CoachHub } from "@/components/CoachHub";
 import { PageHeader } from "@/components/ui";
 import { getUserAiPublicConfig } from "@/lib/ai/provider";
 import { requireUser } from "@/lib/auth";
 import { buildAthleteSnapshot, getLatestCoachConversation, listStoredCoachInsights } from "@/lib/coach-snapshot";
+import { getToday } from "@/lib/today";
 import CoachLoading from "./loading";
 
 export const metadata: Metadata = { title: "Coach" };
 
 async function CoachContent({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const user = await requireUser();
-  await io();
-  const params = await searchParams;
+  const [user, params] = await Promise.all([requireUser(), searchParams]);
+  const today = await getToday(user.reminderTimeZone);
 
   const [aiConfig, snapshot, storedAiInsights, conv] = await Promise.all([
     getUserAiPublicConfig(user.id),
-    buildAthleteSnapshot(user),
+    buildAthleteSnapshot(user, today),
     listStoredCoachInsights(user.id),
     getLatestCoachConversation(user.id),
   ]);

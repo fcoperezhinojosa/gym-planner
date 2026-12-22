@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { io } from "next/cache";
 import Link from "next/link";
 import { WeeklyBarChart, WeeklyKcalChart } from "@/components/Charts";
 import { EnergyBalance } from "@/components/EnergyBalance";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { completedSetsInRange, getCalendarAndEnergy } from "@/lib/data";
-import { addDays, diffDays, formatShort, startOfWeek, todayISO } from "@/lib/dates";
+import { addDays, diffDays, formatShort, startOfWeek } from "@/lib/dates";
 import { baseDailyKcal, basalKcal, periodStart } from "@/lib/energy";
 import { MUSCLE_GROUPS, muscleGroup, type MuscleGroup } from "@/lib/labels";
 import { withBackParams } from "@/lib/navigation";
 import { epley1RM, weekStreak } from "@/lib/stats";
+import { getToday } from "@/lib/today";
 import { summarizeDays } from "@/lib/week";
 import AnalyticsLoading from "./loading";
 
@@ -32,8 +32,7 @@ export default function AnalyticsPage() {
 
 async function AnalyticsContent() {
   const user = await requireUser();
-  await io();
-  const today = todayISO();
+  const today = await getToday();
   const thisWeek = startOfWeek(today);
   const from = addDays(thisWeek, -7 * (WEEKS - 1));
   // Balance energético: hasta 6 meses atrás (lo máximo que muestra la vista "Mes").

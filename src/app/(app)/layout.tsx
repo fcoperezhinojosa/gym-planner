@@ -1,12 +1,11 @@
 import { Suspense } from "react";
-import { io } from "next/cache";
 import { AppUpdateBanner } from "@/components/AppUpdateBanner";
 import { Nav } from "@/components/Nav";
 import { NativeDailyReminderAutoSync, NativeDailyReminderBridge } from "@/components/NativeDailyReminderBridge";
 import { SessionBootOverlay } from "@/components/SessionBootOverlay";
 import { getCurrentUser } from "@/lib/auth";
 import { getUpcomingPlanSlots } from "@/lib/data";
-import { todayISO } from "@/lib/dates";
+import { getToday } from "@/lib/today";
 
 async function NativeDailyReminderSyncServer() {
   const user = await getCurrentUser();
@@ -14,8 +13,7 @@ async function NativeDailyReminderSyncServer() {
 
   let upcomingSlots;
   if (user.workoutReminderEnabled) {
-    await io();
-    const today = todayISO(new Date(), user.reminderTimeZone);
+    const today = await getToday(user.reminderTimeZone);
     upcomingSlots = await getUpcomingPlanSlots(user.id, today, 14);
   }
 

@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb, schema as s } from "@/db";
 import type { CurrentUser } from "./auth";
 import { cacheTags } from "./cache-tags";
@@ -55,77 +55,81 @@ export type AthleteSnapshot = {
 
 const CARDIO_SET = new Set<string>(CARDIO_TYPES);
 
-export async function buildAthleteSnapshot(user: CurrentUser): Promise<AthleteSnapshot> {
-  const today = todayISO(new Date(), user.reminderTimeZone);
+/** Rutinas con el peso máximo y las reps de cada ejercicio, para que el Coach proponga subidas reales. */
+async function listRoutinesSummary(userId: number): Promise<AthleteSnapshot["routinesSummary"]> {
+  "use cache: remote";
+  cacheLife("days");
+  cacheTag(cacheTags.routines(userId));
+  const db = await getDb();
+  const [routines, exRows, sets] = await Promise.all([
+    db.select({ id: s.routines.id, name: s.routines.name }).from(s.routines).where(eq(s.routines.userId, userId)).orderBy(asc(s.routines.id)),
+    db
+      .select({
+        routineId: s.routineExercises.routineId,
+        reId: s.routineExercises.id,
+        exerciseId: s.routineExercises.exerciseId,
+        nameEs: s.exercises.nameEs,
+        name: s.exercises.name,
+      })
+      .from(s.routineExercises)
+      .innerJoin(s.routines, eq(s.routines.id, s.routineExercises.routineId))
+      .innerJoin(s.exercises, eq(s.exercises.id, s.routineExercises.exerciseId))
+      .where(eq(s.routines.userId, userId))
+      .orderBy(asc(s.routineExercises.position)),
+    db
+      .select({
+        reId: s.routineSets.routineExerciseId,
+        reps: s.routineSets.reps,
+        weightKg: s.routineSets.weightKg,
+      })
+      .from(s.routineSets)
+      .innerJoin(s.routineExercises, eq(s.routineExercises.id, s.routineSets.routineExerciseId))
+      .innerJoin(s.routines, eq(s.routines.id, s.routineExercises.routineId))
+      .where(eq(s.routines.userId, userId))
+      .orderBy(asc(s.routineSets.position)),
+  ]);
+  const setsByRe = new Map<number, typeof sets>();
+  for (const st of sets) {
+    const arr = setsByRe.get(st.reId);
+    if (arr) arr.push(st);
+    else setsByRe.set(st.reId, [st]);
+  }
+  return routines.map((r) => ({
+    id: r.id,
+    name: r.name,
+    exercises: exRows
+      .filter((x) => x.routineId === r.id)
+      .map((x) => {
+        const own = setsByRe.get(x.reId) ?? [];
+        return {
+          exerciseId: x.exerciseId,
+          name: x.nameEs ?? x.name,
+          topWeightKg: Math.max(0, ...own.map((st) => st.weightKg)),
+          reps: own[0]?.reps ?? 10,
+        };
+      }),
+  }));
+}
+
+/** `today`: fecha local del usuario; las páginas la pasan ya resuelta con `getToday()`. */
+export async function buildAthleteSnapshot(
+  user: CurrentUser,
+  today: string = todayISO(new Date(), user.reminderTimeZone),
+): Promise<AthleteSnapshot> {
   const thisWeek = startOfWeek(today);
   const fourWeeksAgo = addDays(thisWeek, -21);
   const sixWeeksAgo = addDays(today, -41);
   const sevenDaysAgo = addDays(today, -6);
-  const db = await getDb();
 
-  const [goalRow, weightLogs, calEnergy, sets6w, cardioActs4w, meals7d, activePlan, userRoutines] = await Promise.all([
+  const [goalRow, weightLogs, calEnergy, sets6w, meals7d, activePlan, routinesSummary] = await Promise.all([
     getUserGoals(user.id),
     listBodyWeightLogs(user.id, 14),
     getCalendarAndEnergy(user.id, fourWeeksAgo, 28, sevenDaysAgo, 7),
     completedSetsInRange(user.id, sixWeeksAgo, today),
-    db
-      .select({
-        date: s.activities.date,
-        type: s.activities.type,
-        durationMin: s.activities.durationMin,
-      })
-      .from(s.activities)
-      .where(and(eq(s.activities.userId, user.id), gte(s.activities.date, fourWeeksAgo), lte(s.activities.date, today))),
     listMealsInRange(user.id, sevenDaysAgo, today),
     getActivePlan(user.id),
-    db.select({ id: s.routines.id, name: s.routines.name }).from(s.routines).where(eq(s.routines.userId, user.id)).orderBy(asc(s.routines.id)),
+    listRoutinesSummary(user.id),
   ]);
-
-  // Detalle ligero de rutinas del usuario (para que el Coach proponga subidas sobre rutinas reales)
-  const routineIds = userRoutines.map((r) => r.id);
-  const routineExRows = routineIds.length
-    ? await db
-        .select({
-          routineId: s.routineExercises.routineId,
-          reId: s.routineExercises.id,
-          exerciseId: s.routineExercises.exerciseId,
-          exerciseName: s.exercises.nameEs,
-          exerciseNameEn: s.exercises.name,
-        })
-        .from(s.routineExercises)
-        .innerJoin(s.exercises, eq(s.exercises.id, s.routineExercises.exerciseId))
-        .where(inArray(s.routineExercises.routineId, routineIds))
-        .orderBy(asc(s.routineExercises.position))
-    : [];
-  const reIds = routineExRows.map((r) => r.reId);
-  const rSets = reIds.length
-    ? await db.select().from(s.routineSets).where(inArray(s.routineSets.routineExerciseId, reIds)).orderBy(asc(s.routineSets.position))
-    : [];
-
-  const setsByRe = new Map<number, typeof rSets>();
-  for (const rs of rSets) {
-    const arr = setsByRe.get(rs.routineExerciseId);
-    if (arr) arr.push(rs);
-    else setsByRe.set(rs.routineExerciseId, [rs]);
-  }
-
-  const routinesSummary = userRoutines.map((r) => ({
-    id: r.id,
-    name: r.name,
-    exercises: routineExRows
-      .filter((x) => x.routineId === r.id)
-      .map((x) => {
-        const sets = setsByRe.get(x.reId) ?? [];
-        const topWeightKg = sets.length ? Math.max(0, ...sets.map((st) => st.weightKg)) : 0;
-        const reps = sets[0]?.reps ?? 10;
-        return {
-          exerciseId: x.exerciseId,
-          name: x.exerciseName ?? x.exerciseNameEn,
-          topWeightKg,
-          reps,
-        };
-      }),
-  }));
 
   const avgExerciseKcal =
     calEnergy.energy.length > 0
@@ -153,7 +157,9 @@ export async function buildAthleteSnapshot(user: CurrentUser): Promise<AthleteSn
     weightLogs.length >= 2 ? Math.round((currentKg - weightLogs[0].weightKg) * 10) / 10 : null;
 
   // Cardio
-  const cardioFiltered = cardioActs4w.filter((a) => CARDIO_SET.has(a.type));
+  const cardioFiltered = calEnergy.calendar
+    .filter((d) => d.date <= today)
+    .flatMap((d) => d.activities.filter((a) => CARDIO_SET.has(a.type)).map((a) => ({ date: d.date, durationMin: a.durationMin })));
   const cardioMinThisWeek = cardioFiltered
     .filter((a) => a.date >= thisWeek)
     .reduce((acc, a) => acc + a.durationMin, 0);
@@ -205,7 +211,7 @@ export async function buildAthleteSnapshot(user: CurrentUser): Promise<AthleteSn
   const todayProteinG = Math.round(todayMeals.reduce((a, m) => a + m.proteinG, 0) * 10) / 10;
 
   // Resumen del plan activo
-  const routineNameMap = new Map(userRoutines.map((r) => [r.id, r.name]));
+  const routineNameMap = new Map(routinesSummary.map((r) => [r.id, r.name]));
   const activePlanSummary = activePlan
     ? {
         id: activePlan.id,

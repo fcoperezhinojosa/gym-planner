@@ -7,6 +7,17 @@ export const LAST_WELCOME_KEY = "gp:last-welcome";
 export const SESSION_BOOT_ATTR = "data-gp-booted";
 export const SESSION_BOOT_VARIANT_ATTR = "data-gp-variant";
 
+/**
+ * Ritmo de los checks del arranque. Son adornos sobre la carga real: deben caber en lo que tarda
+ * el servidor, nunca alargar la espera. Con todo listo, la app se ve en ~0,75 s.
+ */
+export const BOOT_STEP_1_MS = 150;
+export const BOOT_STEP_2_MS = 300;
+export const BOOT_MIN_MS = 450;
+export const BOOT_VICTORY_HOLD_MS = 120;
+/** Debe coincidir con la transición de salida de `SessionLoadingScreen` (duration-200). */
+export const BOOT_FADE_OUT_MS = 200;
+
 export type LoaderVariant = 0 | 1 | 2;
 export const LOADER_VARIANT_COUNT = 3;
 

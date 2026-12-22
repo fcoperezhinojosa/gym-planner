@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { cacheLife, io } from "next/cache";
+import { cacheLife } from "next/cache";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { logout } from "@/app/actions";
@@ -18,8 +18,8 @@ import { isAdminUser } from "@/lib/admin";
 import { requireUser, type CurrentUser } from "@/lib/auth";
 import { getUpcomingPlanSlots, getUserGoals, listApiTokens, listBodyWeightLogs } from "@/lib/data";
 import { isGoalType } from "@/lib/goals";
-import { todayISO } from "@/lib/dates";
 import { getVapidPublicKey } from "@/lib/push";
+import { getToday } from "@/lib/today";
 
 export const metadata: Metadata = { title: "Perfil" };
 
@@ -42,8 +42,7 @@ async function getRequestBaseUrl() {
 }
 
 async function NotificationsSection({ user }: { user: CurrentUser }) {
-  await io();
-  const today = todayISO(new Date(), user.reminderTimeZone);
+  const today = await getToday(user.reminderTimeZone);
   const upcomingSlots = await getUpcomingPlanSlots(user.id, today, 14);
   return (
     <Card className="p-4">
@@ -75,8 +74,7 @@ async function ApiTokensSection({ userId }: { userId: number }) {
 }
 
 async function GoalsAndAiSection({ user }: { user: CurrentUser }) {
-  await io();
-  const today = todayISO(new Date(), user.reminderTimeZone);
+  const today = await getToday(user.reminderTimeZone);
   const [goalRow, weightLogs, aiConfig] = await Promise.all([
     getUserGoals(user.id),
     listBodyWeightLogs(user.id, 14),

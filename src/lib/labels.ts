@@ -73,7 +73,11 @@ export function equipmentLabel(code: string) {
   return EQUIPMENT[code] ?? code;
 }
 
-export const IMAGE_BASE = "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/";
+// jsDelivr sirve el mismo repo desde CDN y con 7 días de caché (GitHub raw: 5 min y límite de peticiones).
+export const IMAGE_BASE = "https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/exercises/";
+/** Ejercicios por página en el catálogo; el servidor envía solo la primera. */
+export const EXERCISES_PAGE_SIZE = 60;
+
 export function exerciseImage(path: string | undefined) {
   if (!path) return null;
   return path.startsWith("http") ? path : IMAGE_BASE + path;
