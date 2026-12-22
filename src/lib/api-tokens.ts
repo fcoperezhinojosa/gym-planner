@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema as s } from "@/db";
 
 export type TokenScope = "read" | "edit";
-export type ApiPrincipal = { user: { id: number; name: string; email: string; bodyWeightKg: number }; scope: TokenScope };
+export type ApiPrincipal = { user: { id: number; name: string; email: string; bodyWeightKg: number; timeZone: string }; scope: TokenScope };
 
 const PREFIX = "gp_";
 
@@ -30,6 +30,7 @@ export async function authenticate(request: Request): Promise<ApiPrincipal | nul
       name: s.users.name,
       email: s.users.email,
       bodyWeightKg: s.users.bodyWeightKg,
+      timeZone: s.users.reminderTimeZone,
     })
     .from(s.apiTokens)
     .innerJoin(s.users, eq(s.users.id, s.apiTokens.userId))
@@ -38,7 +39,7 @@ export async function authenticate(request: Request): Promise<ApiPrincipal | nul
   // Sin esperar: no bloquea la respuesta si falla.
   void db.update(s.apiTokens).set({ lastUsedAt: new Date() }).where(eq(s.apiTokens.id, row.tokenId)).catch(() => {});
   return {
-    user: { id: row.id, name: row.name, email: row.email, bodyWeightKg: row.bodyWeightKg },
+    user: { id: row.id, name: row.name, email: row.email, bodyWeightKg: row.bodyWeightKg, timeZone: row.timeZone },
     scope: row.scope === "read" ? "read" : "edit",
   };
 }

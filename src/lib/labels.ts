@@ -1,5 +1,7 @@
 /** Etiquetas en español y agrupaciones. Los códigos vienen de free-exercise-db. */
 
+import { own } from "./parse";
+
 export const MUSCLES: Record<string, { label: string; group: MuscleGroup }> = {
   chest: { label: "Pecho", group: "pecho" },
   lats: { label: "Dorsales", group: "espalda" },
@@ -64,13 +66,13 @@ export const MONTHS = [
 ];
 
 export function muscleLabel(code: string) {
-  return MUSCLES[code]?.label ?? code;
+  return own(MUSCLES, code)?.label ?? code;
 }
 export function muscleGroup(code: string): MuscleGroup {
-  return MUSCLES[code]?.group ?? "core";
+  return own(MUSCLES, code)?.group ?? "core";
 }
 export function equipmentLabel(code: string) {
-  return EQUIPMENT[code] ?? code;
+  return own(EQUIPMENT, code) ?? code;
 }
 
 // jsDelivr sirve el mismo repo desde CDN y con 7 días de caché (GitHub raw: 5 min y límite de peticiones).

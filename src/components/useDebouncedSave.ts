@@ -48,7 +48,13 @@ export function useDebouncedSave<T>(save: (v: T) => Promise<unknown>, delay = 60
 
   useEffect(() => {
     mountedRef.current = true;
+    // Al cambiar de app o cerrar la pestaña no se desmonta nada: hay que guardar ya lo pendiente.
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
     return () => {
+      document.removeEventListener("visibilitychange", onHide);
       mountedRef.current = false;
       void flush();
     };

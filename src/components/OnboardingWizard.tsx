@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { completeOnboarding, skipOnboarding, trackOnboardingEvent } from "@/app/actions";
+import { toast } from "./Toast";
 import { Button, Card, Pill, cx, input, label } from "./ui";
 import { computeNutritionTargets, GOAL_OPTIONS, type GoalType } from "@/lib/goals";
 import { activityEmoji, activityLabel } from "@/lib/kcal";
 import { WEEKDAYS_SHORT } from "@/lib/labels";
+import { isRedirectError } from "@/lib/navigation";
 import {
   buildOnboardingPlan,
   defaultWeekdaysForGymDays,
@@ -171,7 +173,7 @@ export function OnboardingWizard({ userName, currentYear, isReturning, initial }
         heightCm: parsedHeight && parsedHeight >= 120 && parsedHeight <= 230 ? parsedHeight : null,
         bodyWeightKg: parsedWeight,
         startedAtIso: startedAtIsoRef.current,
-      });
+      }).catch(() => ({ ok: false as const, error: "No hemos podido crear tu plan. Revisa la conexión e inténtalo de nuevo." }));
       if (!res.ok) {
         setError(res.error);
         return;
@@ -183,7 +185,12 @@ export function OnboardingWizard({ userName, currentYear, isReturning, initial }
 
   const handleSkip = () => {
     startSkipTransition(async () => {
-      await skipOnboarding(step, startedAtIsoRef.current);
+      try {
+        await skipOnboarding(step, startedAtIsoRef.current);
+      } catch (err) {
+        if (isRedirectError(err)) throw err;
+        toast("No se pudo continuar. Revisa la conexión.", "danger");
+      }
     });
   };
 

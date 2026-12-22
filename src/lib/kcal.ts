@@ -3,6 +3,8 @@
  * kcal = MET × peso_kg × horas. Son estimaciones, no medidas.
  */
 
+import { own } from "./parse";
+
 export type Intensity = "light" | "moderate" | "vigorous";
 
 export const INTENSITIES: Record<Intensity, string> = {
@@ -29,7 +31,7 @@ export const ACTIVITY_TYPES: Record<string, { label: string; emoji: string; met:
 export const CARDIO_TYPES = ["running", "cycling", "elliptical", "walking", "rowing", "swimming", "other"] as const;
 
 export function metFor(type: string, intensity: Intensity): number {
-  return (ACTIVITY_TYPES[type] ?? ACTIVITY_TYPES.other).met[intensity] ?? 5;
+  return (own(ACTIVITY_TYPES, type) ?? ACTIVITY_TYPES.other).met[intensity] ?? 5;
 }
 
 export function estimateKcal(met: number, bodyWeightKg: number, durationMin: number): number {
@@ -69,10 +71,10 @@ export function estimateWalkingKcalFromKm(km: number, bodyWeightKg: number, inte
 
 export function activityLabel(type: string | null | undefined) {
   if (!type) return "Actividad";
-  return ACTIVITY_TYPES[type]?.label ?? type;
+  return own(ACTIVITY_TYPES, type)?.label ?? type;
 }
 export function activityEmoji(type: string | null | undefined) {
-  return (type && ACTIVITY_TYPES[type]?.emoji) || "✨";
+  return own(ACTIVITY_TYPES, type)?.emoji || "✨";
 }
 
 export function isIntensity(v: unknown): v is Intensity {

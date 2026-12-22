@@ -12,7 +12,7 @@ import CoachLoading from "./loading";
 
 export const metadata: Metadata = { title: "Coach" };
 
-async function CoachContent({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+async function CoachContent({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   const [user, params] = await Promise.all([requireUser(), searchParams]);
   const today = await getToday(user.reminderTimeZone);
 
@@ -42,7 +42,7 @@ async function CoachContent({ searchParams }: { searchParams: Promise<{ q?: stri
         modelId={aiConfig.model}
         initialInsights={combinedInsights}
         initialMessages={conv.messages as UIMessage[]}
-        initialPrompt={params.q ?? null}
+        initialPrompt={typeof params.q === "string" ? params.q : null}
         quickStats={{
           goalLabel: snapshot.targets.goalLabel,
           cardioMinThisWeek: snapshot.training.cardioMinThisWeek,
@@ -55,7 +55,7 @@ async function CoachContent({ searchParams }: { searchParams: Promise<{ q?: stri
   );
 }
 
-export default function CoachPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default function CoachPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   return (
     <Suspense fallback={<CoachLoading />}>
       <CoachContent searchParams={searchParams} />

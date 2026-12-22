@@ -374,8 +374,12 @@ export function MealsTracker({
                       disabled={pending}
                       onClick={() =>
                         start(async () => {
-                          await addFavoriteMealToDate(fav.id, date);
-                          toast("Comida añadida ✓");
+                          try {
+                            await addFavoriteMealToDate(fav.id, date);
+                            toast("Comida añadida ✓");
+                          } catch {
+                            toast("No se pudo añadir la comida", "danger");
+                          }
                         })
                       }
                     >
@@ -403,7 +407,7 @@ export function MealsTracker({
                   fatG: Number(manualFat) || 0,
                   source: "manual",
                   isFavorite: manualFav,
-                });
+                }).catch(() => ({ ok: false, error: "No se pudo guardar. Revisa la conexión." }));
                 if (!res.ok) {
                   toast(res.error ?? "No se pudo guardar", "danger");
                   return;
@@ -704,7 +708,7 @@ export function MealsTracker({
                       aiNotes: draft.notes,
                       userContext: draft.userContext || null,
                       isFavorite: draft.isFavorite,
-                    });
+                    }).catch(() => ({ ok: false, error: "No se pudo guardar. Revisa la conexión." }));
                     if (!res.ok) {
                       toast(res.error ?? "No se pudo guardar", "danger");
                       return;
@@ -775,7 +779,15 @@ export function MealsTracker({
                           title={m.isFavorite ? "Quitar de favoritas" : "Guardar en favoritas"}
                           aria-label={m.isFavorite ? "Quitar de favoritas" : "Guardar en favoritas"}
                           disabled={pending}
-                          onClick={() => start(() => toggleMealFavorite(m.id))}
+                          onClick={() =>
+                            start(async () => {
+                              try {
+                                await toggleMealFavorite(m.id);
+                              } catch {
+                                toast("No se pudo actualizar la favorita", "danger");
+                              }
+                            })
+                          }
                           className={cx(
                             "flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl transition",
                             m.isFavorite ? "text-warn" : "text-muted opacity-50 hover:opacity-100",
@@ -790,8 +802,12 @@ export function MealsTracker({
                           disabled={pending}
                           onClick={() =>
                             start(async () => {
-                              await deleteMealLog(m.id);
-                              toast("Comida eliminada");
+                              try {
+                                await deleteMealLog(m.id);
+                                toast("Comida eliminada");
+                              } catch {
+                                toast("No se pudo borrar la comida", "danger");
+                              }
                             })
                           }
                           className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-muted transition hover:bg-danger/10 hover:text-danger"

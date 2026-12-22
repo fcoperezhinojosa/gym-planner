@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     localHour?: number;
   };
   try {
-    body = await req.json();
+    body = (await req.json()) ?? {};
   } catch {
     return Response.json({ error: "Petición JSON no válida" }, { status: 400 });
   }

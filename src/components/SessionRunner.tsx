@@ -450,6 +450,7 @@ export function SessionRunner({
     for (const e of session.exercises) {
       clearSets(e.id);
       clearExerciseNotes(e.id);
+      clearExerciseRir(e.id);
     }
     start(async () => {
       try {
@@ -468,6 +469,7 @@ export function SessionRunner({
     cancelSavesRef.current.get(target.id)?.();
     clearSets(target.id);
     clearExerciseNotes(target.id);
+    clearExerciseRir(target.id);
     start(async () => {
       try {
         await removeSessionExercise(target.id);

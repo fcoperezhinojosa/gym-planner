@@ -11,8 +11,8 @@ import { getToday } from "@/lib/today";
 
 export const metadata: Metadata = { title: "Actividades" };
 
-async function ActivityFormCard({ bodyWeightKg, heightCm }: { bodyWeightKg: number; heightCm: number | null }) {
-  const today = await getToday();
+async function ActivityFormCard({ bodyWeightKg, heightCm, timeZone }: { bodyWeightKg: number; heightCm: number | null; timeZone: string }) {
+  const today = await getToday(timeZone);
   return (
     <Card className="p-4">
       <ActivityForm today={today} bodyWeightKg={bodyWeightKg} heightCm={heightCm} />
@@ -27,7 +27,7 @@ export default async function ActivitiesPage() {
     <div className="space-y-4">
       <PageHeader title="Actividades" subtitle="Gimnasio, pádel, caminar, elíptica… todo suma a tus kcal gastadas." />
       <Suspense fallback={<Card className="h-[196px] animate-pulse bg-card-2 p-4" />}>
-        <ActivityFormCard bodyWeightKg={user.bodyWeightKg} heightCm={user.heightCm} />
+        <ActivityFormCard bodyWeightKg={user.bodyWeightKg} heightCm={user.heightCm} timeZone={user.reminderTimeZone} />
       </Suspense>
       <ul className="space-y-2">
         {list.map((a) => (

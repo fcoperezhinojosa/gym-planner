@@ -16,13 +16,14 @@ import {
   searchExercises,
   updateRoutineApi,
 } from "./api-core";
-import { and, eq } from "drizzle-orm";
 import { revalidateTag } from "next/cache";
-import { getDb, schema as s } from "@/db";
+import { getDb } from "@/db";
 import { cacheTags } from "./cache-tags";
 import { listMealsForDate } from "./data";
 import { isValidISODate, todayISO } from "./dates";
 import { isMealType, summarizeDailyMeals } from "./meals";
+import { insertMealDb } from "./meals-db";
+import { isDbId, parseNum } from "./parse";
 import type { ApiPrincipal } from "./api-tokens";
 
 type Args = Record<string, unknown>;
@@ -39,10 +40,22 @@ export interface Tool {
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-const numOf = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
+const numOf = (v: unknown, name: string) => {
+  if (v === undefined || v === null || v === "") return undefined;
+  const n = typeof v === "number" || typeof v === "string" ? parseNum(v, NaN) : NaN;
+  if (!Number.isFinite(n)) throw new ApiError(400, `${name} debe ser un número`);
+  return n;
+};
+/** Cantidad entre 0 y `max` (mismos topes que el formulario de comidas), con un decimal. */
+const amountOf = (v: unknown, name: string, max: number) => Math.min(max, Math.max(0, Math.round((numOf(v, name) ?? 0) * 10) / 10));
+const dateOf = (v: unknown, timeZone: string) => {
+  const date = str(v) ?? todayISO(new Date(), timeZone);
+  if (!isValidISODate(date)) throw new ApiError(400, "date debe ser una fecha AAAA-MM-DD");
+  return date;
+};
 const idOf = (v: unknown) => {
   const n = Number(v);
-  if (!Number.isInteger(n) || n <= 0) throw new ApiError(400, "id no válido");
+  if (!isDbId(n)) throw new ApiError(400, "id no válido");
   return n;
 };
 
@@ -85,7 +98,7 @@ export const TOOLS: Tool[] = [
       "Qué toca hoy (o en `date`): gimnasio con la rutina completa, actividad o descanso, lo ya hecho y un `link` listo para enviar al usuario que abre la rutina del día en la app.",
     inputSchema: { type: "object", properties: { date: { type: "string", description: "AAAA-MM-DD. Por defecto, hoy." } } },
     write: false,
-    run: (a, { principal, baseUrl }) => getDayApi(principal.user.id, str(a.date), baseUrl),
+    run: (a, { principal, baseUrl }) => getDayApi(principal.user.id, str(a.date), baseUrl, principal.user.timeZone),
   },
   {
     name: "get_calendar",
@@ -95,7 +108,7 @@ export const TOOLS: Tool[] = [
       properties: { from: { type: "string", description: "AAAA-MM-DD" }, days: { type: "integer", minimum: 1, maximum: 62 } },
     },
     write: false,
-    run: (a, { principal, baseUrl }) => getCalendarApi(principal.user.id, str(a.from), numOf(a.days), baseUrl),
+    run: (a, { principal, baseUrl }) => getCalendarApi(principal.user.id, str(a.from), numOf(a.days, "days"), baseUrl, principal.user.timeZone),
   },
   {
     name: "get_plan",
@@ -110,7 +123,7 @@ export const TOOLS: Tool[] = [
       "Análisis de entrenamiento: por semana días planificados/entrenados, minutos y kcal; cumplimiento; series y volumen por grupo muscular (últimas 4 semanas); récords (1RM estimado).",
     inputSchema: { type: "object", properties: { weeks: { type: "integer", minimum: 1, maximum: 26, description: "Por defecto 8" } } },
     write: false,
-    run: (a, { principal }) => getAnalyticsApi(principal.user.id, numOf(a.weeks)),
+    run: (a, { principal }) => getAnalyticsApi(principal.user.id, numOf(a.weeks, "weeks"), principal.user.timeZone),
   },
   {
     name: "search_exercises",
@@ -125,7 +138,7 @@ export const TOOLS: Tool[] = [
       },
     },
     write: false,
-    run: (a, { principal }) => searchExercises(principal.user.id, { q: str(a.q), muscle: str(a.muscle), equipment: str(a.equipment), limit: numOf(a.limit) }),
+    run: (a, { principal }) => searchExercises(principal.user.id, { q: str(a.q), muscle: str(a.muscle), equipment: str(a.equipment), limit: numOf(a.limit, "limit") }),
   },
   {
     name: "get_exercise",
@@ -214,7 +227,7 @@ export const TOOLS: Tool[] = [
       properties: { name: { type: "string" }, startDate: { type: "string", description: "AAAA-MM-DD" }, cycleWeeks: { type: "integer", minimum: 1, maximum: 8 } },
     },
     write: true,
-    run: (a, { principal }) => setPlanApi(principal.user.id, a),
+    run: (a, { principal }) => setPlanApi(principal.user.id, a, principal.user.timeZone),
   },
   {
     name: "set_plan_day",
@@ -248,7 +261,7 @@ export const TOOLS: Tool[] = [
     },
     write: false,
     run: async (a, { principal }) => {
-      const date = str(a.date) && isValidISODate(str(a.date)!) ? str(a.date)! : todayISO();
+      const date = dateOf(a.date, principal.user.timeZone);
       const meals = await listMealsForDate(principal.user.id, date);
       return { date, totals: summarizeDailyMeals(meals), meals };
     },
@@ -271,16 +284,15 @@ export const TOOLS: Tool[] = [
     },
     write: true,
     run: async (a, { principal }) => {
-      const date = str(a.date) && isValidISODate(str(a.date)!) ? str(a.date)! : todayISO();
+      const date = dateOf(a.date, principal.user.timeZone);
       const title = str(a.title)?.slice(0, 140);
       if (!title) throw new ApiError(400, "title es obligatorio");
       const mealType = isMealType(a.mealType) ? a.mealType : "lunch";
-      const kcal = Math.max(0, Math.round(numOf(a.kcal) ?? 0));
-      const proteinG = Math.max(0, Math.round((numOf(a.proteinG) ?? 0) * 10) / 10);
-      const carbsG = Math.max(0, Math.round((numOf(a.carbsG) ?? 0) * 10) / 10);
-      const fatG = Math.max(0, Math.round((numOf(a.fatG) ?? 0) * 10) / 10);
-      const db = await getDb();
-      await db.insert(s.mealLogs).values({
+      const kcal = Math.round(amountOf(a.kcal, "kcal", 10000));
+      const proteinG = amountOf(a.proteinG, "proteinG", 600);
+      const carbsG = amountOf(a.carbsG, "carbsG", 1200);
+      const fatG = amountOf(a.fatG, "fatG", 600);
+      const sum = await insertMealDb(await getDb(), {
         userId: principal.user.id,
         date,
         mealType,
@@ -291,18 +303,6 @@ export const TOOLS: Tool[] = [
         fatG,
         source: "text_ai",
       });
-      const rows = await db
-        .select({ kcal: s.mealLogs.kcal, proteinG: s.mealLogs.proteinG, carbsG: s.mealLogs.carbsG, fatG: s.mealLogs.fatG })
-        .from(s.mealLogs)
-        .where(and(eq(s.mealLogs.userId, principal.user.id), eq(s.mealLogs.date, date)));
-      const sum = summarizeDailyMeals(rows);
-      await db
-        .insert(s.intakeLogs)
-        .values({ userId: principal.user.id, date, kcal: sum.kcal, proteinG: sum.proteinG, carbsG: sum.carbsG, fatG: sum.fatG, source: "meals" })
-        .onConflictDoUpdate({
-          target: [s.intakeLogs.userId, s.intakeLogs.date],
-          set: { kcal: sum.kcal, proteinG: sum.proteinG, carbsG: sum.carbsG, fatG: sum.fatG, source: "meals" },
-        });
       revalidateTag(cacheTags.meals(principal.user.id), "max");
       revalidateTag(cacheTags.energy(principal.user.id), "max");
       revalidateTag(cacheTags.coach(principal.user.id), "max");

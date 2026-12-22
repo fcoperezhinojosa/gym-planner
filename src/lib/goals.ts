@@ -51,7 +51,7 @@ export const GOAL_OPTIONS: Record<
 };
 
 export function isGoalType(v: unknown): v is GoalType {
-  return typeof v === "string" && v in GOAL_OPTIONS;
+  return typeof v === "string" && Object.hasOwn(GOAL_OPTIONS, v);
 }
 
 export type RirLevel = "easy" | "ideal" | "limit";

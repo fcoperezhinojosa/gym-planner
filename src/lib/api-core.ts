@@ -8,6 +8,7 @@ import { addDays, diffDays, isValidISODate, startOfWeek, todayISO } from "./date
 import { sql } from "drizzle-orm";
 import { ACTIVITY_TYPES, activityLabel } from "./kcal";
 import { EQUIPMENT, MUSCLES, MUSCLE_GROUPS, muscleGroup, muscleLabel, equipmentLabel, type MuscleGroup } from "./labels";
+import { isDbId, own, parseNum } from "./parse";
 import { normalize } from "./text";
 import { normalizeSlot, weekLetter, type DayKind } from "./schedule";
 import { epley1RM } from "./stats";
@@ -69,8 +70,8 @@ export async function createExercise(userId: number, input: unknown) {
   const image = input.image ? String(input.image).trim() : "";
   const instructions = Array.isArray(input.instructions) ? input.instructions.map((x) => String(x).slice(0, 500)).slice(0, 30) : [];
   if (name.length < 2 || name.length > 100) throw new ApiError(400, "name debe tener entre 2 y 100 caracteres");
-  if (!MUSCLES[primaryMuscle]) throw new ApiError(400, `primaryMuscle no válido. Valores: ${Object.keys(MUSCLES).join(", ")}`);
-  if (!EQUIPMENT[equipment]) throw new ApiError(400, `equipment no válido. Valores: ${Object.keys(EQUIPMENT).join(", ")}`);
+  if (!own(MUSCLES, primaryMuscle)) throw new ApiError(400, `primaryMuscle no válido. Valores: ${Object.keys(MUSCLES).join(", ")}`);
+  if (!own(EQUIPMENT, equipment)) throw new ApiError(400, `equipment no válido. Valores: ${Object.keys(EQUIPMENT).join(", ")}`);
   if (image && !/^https:\/\/\S+$/.test(image)) throw new ApiError(400, "image debe ser una URL https");
   const db = await getDb();
   // Evita duplicados exactos de nombre entre los ejercicios visibles.
@@ -113,7 +114,7 @@ async function parseExercises(userId: number, raw: unknown): Promise<ExerciseIn[
     if (!isObj(x) || typeof x.exerciseId !== "string") throw new ApiError(400, `exercises[${i}].exerciseId es obligatorio`);
     return {
       exerciseId: x.exerciseId,
-      restSeconds: clamp(Math.round(Number(x.restSeconds ?? 90)), 0, 900),
+      restSeconds: clamp(Math.round(parseNum(x.restSeconds, 90)), 0, 900),
       notes: x.notes ? String(x.notes).slice(0, 500) : null,
       sets: parseSets(x),
     };
@@ -158,8 +159,11 @@ export async function createRoutineApi(userId: number, input: unknown, baseUrl: 
   const notes = input.notes ? String(input.notes).slice(0, 2000) : null;
   const items = input.exercises === undefined ? [] : await parseExercises(userId, input.exercises);
   const db = await getDb();
-  const [r] = await db.insert(s.routines).values({ userId, name, color, notes }).returning({ id: s.routines.id });
-  await writeExercises(db, r.id, items);
+  const r = await db.transaction(async (tx) => {
+    const [created] = await tx.insert(s.routines).values({ userId, name, color, notes }).returning({ id: s.routines.id });
+    await writeExercises(tx, created.id, items);
+    return created;
+  });
   revalidateTag(cacheTags.routines(userId), { expire: 0 });
   revalidateTag(cacheTags.routineOptions(userId), { expire: 0 });
   return routineView(userId, r.id, baseUrl);
@@ -176,11 +180,14 @@ export async function updateRoutineApi(userId: number, routineId: number, input:
   if (typeof input.color === "string" && /^#[0-9a-f]{6}$/i.test(input.color)) patch.color = input.color;
   if (input.notes !== undefined) patch.notes = input.notes ? String(input.notes).slice(0, 2000) : null;
   const items = input.exercises === undefined ? null : await parseExercises(userId, input.exercises);
-  if (Object.keys(patch).length) await db.update(s.routines).set(patch).where(eq(s.routines.id, routineId));
-  if (items) {
-    await db.delete(s.routineExercises).where(eq(s.routineExercises.routineId, routineId));
-    await writeExercises(db, routineId, items);
-  }
+  await db.transaction(async (tx) => {
+    await tx.select({ id: s.routines.id }).from(s.routines).where(eq(s.routines.id, routineId)).for("no key update");
+    if (Object.keys(patch).length) await tx.update(s.routines).set(patch).where(eq(s.routines.id, routineId));
+    if (items) {
+      await tx.delete(s.routineExercises).where(eq(s.routineExercises.routineId, routineId));
+      await writeExercises(tx, routineId, items);
+    }
+  });
   revalidateTag(cacheTags.routines(userId), { expire: 0 });
   if (patch.name !== undefined || patch.color !== undefined) {
     revalidateTag(cacheTags.routineOptions(userId), { expire: 0 });
@@ -224,8 +231,9 @@ export async function listRoutinesApi(userId: number, baseUrl: string) {
 
 /* ───────────── Hoy, plan y calendario ───────────── */
 
-export async function getDayApi(userId: number, date: string | undefined, baseUrl: string) {
-  const day = date ?? todayISO();
+export async function getDayApi(userId: number, date: string | undefined, baseUrl: string, timeZone: string) {
+  const today = todayISO(new Date(), timeZone);
+  const day = date ?? today;
   if (!isValidISODate(day)) throw new ApiError(400, "date debe ser AAAA-MM-DD");
   const [cal] = await getCalendar(userId, day, 1);
   const p = cal.planned;
@@ -233,7 +241,7 @@ export async function getDayApi(userId: number, date: string | undefined, baseUr
   const plan = await getActivePlan(userId);
   return {
     date: day,
-    isToday: day === todayISO(),
+    isToday: day === today,
     kind: p.kind,
     summary: [
       p.kind === "workout" ? `Gimnasio: ${p.routineName ?? "rutina"}` : p.kind === "activity" ? `Actividad: ${activityLabel(p.activityType)}` : "Descanso",
@@ -256,8 +264,8 @@ export async function getDayApi(userId: number, date: string | undefined, baseUr
   };
 }
 
-export async function getCalendarApi(userId: number, from: string | undefined, days: number | undefined, baseUrl: string) {
-  const start = from ?? startOfWeek(todayISO());
+export async function getCalendarApi(userId: number, from: string | undefined, days: number | undefined, baseUrl: string, timeZone: string) {
+  const start = from ?? startOfWeek(todayISO(new Date(), timeZone));
   if (!isValidISODate(start)) throw new ApiError(400, "from debe ser AAAA-MM-DD");
   const cal = await getCalendar(userId, start, clamp(Math.round(days ?? 7), 1, 62));
   return cal.map((d) => ({
@@ -302,9 +310,9 @@ export async function getPlanApi(userId: number) {
 
 /* ───────────── Análisis ───────────── */
 
-export async function getAnalyticsApi(userId: number, weeksParam: number | undefined) {
+export async function getAnalyticsApi(userId: number, weeksParam: number | undefined, timeZone: string) {
   const weeks = clamp(Math.round(weeksParam ?? 8), 1, 26);
-  const today = todayISO();
+  const today = todayISO(new Date(), timeZone);
   const thisWeek = startOfWeek(today);
   const from = addDays(thisWeek, -7 * (weeks - 1));
   const [days, sets] = await Promise.all([getCalendar(userId, from, weeks * 7), completedSetsInRange(userId, from, addDays(thisWeek, 6))]);
@@ -375,15 +383,18 @@ export function metaApi() {
 /* ───────────── Plan (escritura) ───────────── */
 
 /** Crea o actualiza el plan activo (ciclo de 1 a 8 semanas). */
-export async function setPlanApi(userId: number, input: Record<string, unknown>) {
+export async function setPlanApi(userId: number, input: Record<string, unknown>, timeZone: string) {
   const name = String(input.name ?? "").trim().slice(0, 80) || "Mi plan";
-  const startDate = isValidISODate(input.startDate) ? input.startDate : todayISO();
+  const startDate = input.startDate || todayISO(new Date(), timeZone);
+  if (!isValidISODate(startDate)) throw new ApiError(400, "startDate debe ser una fecha AAAA-MM-DD");
   const cycleWeeks = clamp(Math.round(Number(input.cycleWeeks) || 1), 1, 8);
   const db = await getDb();
   const [plan] = await db.select().from(s.plans).where(and(eq(s.plans.userId, userId), eq(s.plans.isActive, true))).limit(1);
   if (plan) {
-    await db.update(s.plans).set({ name, startDate, cycleWeeks }).where(eq(s.plans.id, plan.id));
-    await db.delete(s.planDays).where(and(eq(s.planDays.planId, plan.id), sql`${s.planDays.weekIndex} >= ${cycleWeeks}`));
+    await db.transaction(async (tx) => {
+      await tx.update(s.plans).set({ name, startDate, cycleWeeks }).where(eq(s.plans.id, plan.id));
+      await tx.delete(s.planDays).where(and(eq(s.planDays.planId, plan.id), sql`${s.planDays.weekIndex} >= ${cycleWeeks}`));
+    });
   } else {
     await db.insert(s.plans).values({ userId, name, startDate, cycleWeeks });
   }
@@ -407,15 +418,16 @@ export async function setPlanDayApi(userId: number, input: Record<string, unknow
   let routineId: number | null = null;
   if (kind === "workout") {
     routineId = Number(input.routineId);
+    if (!isDbId(routineId)) throw new ApiError(400, "routineId no existe");
     const [r] = await db.select({ id: s.routines.id }).from(s.routines).where(and(eq(s.routines.id, routineId), eq(s.routines.userId, userId)));
     if (!r) throw new ApiError(400, "routineId no existe");
   }
   const activityType = kind === "activity" ? String(input.activityType ?? "") : null;
-  if (kind === "activity" && !ACTIVITY_TYPES[activityType!]) throw new ApiError(400, `activityType no válido. Valores: ${Object.keys(ACTIVITY_TYPES).filter((k) => k !== "gym").join(", ")}`);
+  if (kind === "activity" && !own(ACTIVITY_TYPES, activityType)) throw new ApiError(400, `activityType no válido. Valores: ${Object.keys(ACTIVITY_TYPES).filter((k) => k !== "gym").join(", ")}`);
   const extrasIn = input.extraActivities === undefined || input.extraActivities === null ? [] : input.extraActivities;
   if (!Array.isArray(extrasIn)) throw new ApiError(400, "extraActivities debe ser una lista");
   const extras = extrasIn.map(String);
-  const bad = extras.find((a) => a === "gym" || !ACTIVITY_TYPES[a]);
+  const bad = extras.find((a) => a === "gym" || !own(ACTIVITY_TYPES, a));
   if (bad !== undefined) throw new ApiError(400, `extraActivities: "${bad}" no válido. Valores: ${Object.keys(ACTIVITY_TYPES).filter((k) => k !== "gym").join(", ")}`);
   const v = normalizeSlot({
     kind: kind as DayKind,

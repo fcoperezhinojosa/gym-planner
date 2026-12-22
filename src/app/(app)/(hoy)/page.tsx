@@ -140,7 +140,7 @@ export default function TodayPage() {
 
 async function TodayContent() {
   const user = await requireUser();
-  const today = await getToday();
+  const today = await getToday(user.reminderTimeZone);
   const [onboarding, calendar, open, routineOptions, todayMeals, goalRow, coachCards] = await Promise.all([
     getUserOnboarding(user.id),
     getCalendar(user.id, startOfWeek(today), 8),

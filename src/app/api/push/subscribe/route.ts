@@ -4,16 +4,12 @@ import { revalidateTag } from "next/cache";
 import { getDb, schema as s } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { cacheTags } from "@/lib/cache-tags";
+import { isPublicHttpsUrl } from "@/lib/parse";
 import { isValidTimeZone } from "@/lib/reminders";
 
 function isValidEndpoint(endpoint: unknown): endpoint is string {
-  if (typeof endpoint !== "string" || endpoint.length > 2048) return false;
-  try {
-    const u = new URL(endpoint);
-    return u.protocol === "https:";
-  } catch {
-    return false;
-  }
+  // El servidor hará peticiones a esta URL: no puede apuntar a la red interna.
+  return typeof endpoint === "string" && endpoint.length <= 2048 && isPublicHttpsUrl(endpoint);
 }
 
 export async function POST(request: Request) {

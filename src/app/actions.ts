@@ -26,7 +26,11 @@ import { lastSetsByExercise } from "@/lib/data";
 import { isValidTimeZone } from "@/lib/reminders";
 import { isValidWorkoutTone, normalizeWorkoutMinute } from "@/lib/workout-motivation";
 import { GOAL_OPTIONS, isGoalType, isRirLevel } from "@/lib/goals";
-import { isMealType, summarizeDailyMeals } from "@/lib/meals";
+import { isMealType } from "@/lib/meals";
+import { deleteMealDb, insertMealDb } from "@/lib/meals-db";
+import { EQUIPMENT, MUSCLES } from "@/lib/labels";
+import { isDbId, own, parseNum, stripNul } from "@/lib/parse";
+import { filterVisibleExerciseIds, lockUser, replaceRoutineSets, replaceSessionSets } from "@/lib/workout-db";
 import type { CoachActionPayload } from "@/lib/coach-rules";
 import { encryptSecret, maskApiKey } from "@/lib/ai/crypto";
 import { DEFAULT_GEMINI_MODEL, formatAiError, resolveUserModel, verifyGeminiConnection } from "@/lib/ai/provider";
@@ -41,11 +45,8 @@ function trackAfter(userId: number, event: ProductEventName, props: Record<strin
   after(() => trackProductEvent(userId, event, props));
 }
 
-const num = (v: FormDataEntryValue | null, fallback = 0) => {
-  const n = Number(String(v ?? "").replace(",", "."));
-  return Number.isFinite(n) ? n : fallback;
-};
-const str = (v: FormDataEntryValue | null) => String(v ?? "").trim();
+const num = (v: FormDataEntryValue | null, fallback = 0) => parseNum(v, fallback);
+const str = (v: FormDataEntryValue | null) => stripNul(String(v ?? "")).trim();
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 /* ───────────── Auth ───────────── */
@@ -75,7 +76,10 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   const [u] = await db
     .insert(s.users)
     .values({ name, email, bodyWeightKg, passwordHash: await bcrypt.hash(password, 10) })
+    .onConflictDoNothing({ target: s.users.email })
     .returning({ id: s.users.id });
+  // Dos registros simultáneos con el mismo email: el segundo no inserta nada.
+  if (!u) return { error: "Ya existe una cuenta con ese email" };
   await startSession(u.id);
   redirect("/onboarding");
 }
@@ -95,7 +99,7 @@ export async function updateProfile(_: FormState, form: FormData): Promise<FormS
     const v = Math.round(num(form.get(k), NaN));
     return Number.isFinite(v) && v >= min && v <= max ? v : null;
   };
-  const thisYear = Number(todayISO().slice(0, 4));
+  const thisYear = Number(todayISO(new Date(), user.reminderTimeZone).slice(0, 4));
   const birthYear = optInt("birthYear", thisYear - 100, thisYear - 12);
   const heightCm = optInt("heightCm", 120, 230);
   const dailyIntakeKcal = optInt("dailyIntakeKcal", 800, 6000);
@@ -222,71 +226,76 @@ export async function duplicateRoutine(routineId: number) {
   const db = await getDb();
   const [src] = await db.select().from(s.routines).where(and(eq(s.routines.id, routineId), eq(s.routines.userId, user.id)));
   if (!src) throw new Error("Rutina no encontrada");
-  const [copy] = await db
-    .insert(s.routines)
-    .values({ userId: user.id, name: `${src.name} (copia)`, color: src.color, notes: src.notes })
-    .returning({ id: s.routines.id });
-  const exs = await db
-    .select()
-    .from(s.routineExercises)
-    .where(eq(s.routineExercises.routineId, routineId))
-    .orderBy(asc(s.routineExercises.position), asc(s.routineExercises.id));
-  if (exs.length) {
-    const [allSets, insertedExs] = await Promise.all([
-      db
-        .select()
-        .from(s.routineSets)
-        .where(inArray(s.routineSets.routineExerciseId, exs.map((e) => e.id)))
-        .orderBy(asc(s.routineSets.position), asc(s.routineSets.id)),
-      db
-        .insert(s.routineExercises)
-        .values(exs.map((e) => ({ routineId: copy.id, exerciseId: e.exerciseId, position: e.position, restSeconds: e.restSeconds, notes: e.notes })))
-        .returning({ id: s.routineExercises.id }),
-    ]);
-    const setsByEx = new Map<number, typeof allSets>();
-    for (const x of allSets) {
-      const arr = setsByEx.get(x.routineExerciseId);
-      if (arr) arr.push(x);
-      else setsByEx.set(x.routineExerciseId, [x]);
+  const copyId = await db.transaction(async (tx) => {
+    const [copy] = await tx
+      .insert(s.routines)
+      .values({ userId: user.id, name: `${src.name} (copia)`, color: src.color, notes: src.notes })
+      .returning({ id: s.routines.id });
+    const exs = await tx
+      .select()
+      .from(s.routineExercises)
+      .where(eq(s.routineExercises.routineId, routineId))
+      .orderBy(asc(s.routineExercises.position), asc(s.routineExercises.id));
+    if (exs.length) {
+      const [allSets, insertedExs] = await Promise.all([
+        tx
+          .select()
+          .from(s.routineSets)
+          .where(inArray(s.routineSets.routineExerciseId, exs.map((e) => e.id)))
+          .orderBy(asc(s.routineSets.position), asc(s.routineSets.id)),
+        tx
+          .insert(s.routineExercises)
+          .values(exs.map((e) => ({ routineId: copy.id, exerciseId: e.exerciseId, position: e.position, restSeconds: e.restSeconds, notes: e.notes })))
+          .returning({ id: s.routineExercises.id }),
+      ]);
+      const setsByEx = new Map<number, typeof allSets>();
+      for (const x of allSets) {
+        const arr = setsByEx.get(x.routineExerciseId);
+        if (arr) arr.push(x);
+        else setsByEx.set(x.routineExerciseId, [x]);
+      }
+      const setRows = exs.flatMap((e, idx) => {
+        const routineExerciseId = insertedExs[idx].id;
+        return (setsByEx.get(e.id) ?? []).map((x, k) => ({
+          routineExerciseId,
+          position: k,
+          reps: x.reps,
+          weightKg: x.weightKg,
+          type: x.type,
+        }));
+      });
+      if (setRows.length) await tx.insert(s.routineSets).values(setRows);
     }
-    const setRows = exs.flatMap((e, idx) => {
-      const routineExerciseId = insertedExs[idx].id;
-      return (setsByEx.get(e.id) ?? []).map((x, k) => ({
-        routineExerciseId,
-        position: k,
-        reps: x.reps,
-        weightKg: x.weightKg,
-        type: x.type,
-      }));
-    });
-    if (setRows.length) await db.insert(s.routineSets).values(setRows);
-  }
+    return copy.id;
+  });
   updateTag(cacheTags.routines(user.id));
   updateTag(cacheTags.routineOptions(user.id));
-  redirect(`/rutinas/${copy.id}`);
+  redirect(`/rutinas/${copyId}`);
 }
 
 export async function addExercisesToRoutine(routineId: number, exerciseIds: string[]) {
   const user = await requireUser();
   await ownRoutine(user.id, routineId);
-  const ids = exerciseIds.slice(0, 30);
-  if (!ids.length) return;
+  if (!exerciseIds.length) return;
   const db = await getDb();
-  const [[{ m }], last] = await Promise.all([
-    db.select({ m: max(s.routineExercises.position) }).from(s.routineExercises).where(eq(s.routineExercises.routineId, routineId)),
-    lastSetsByExercise(user.id, ids),
-  ]);
-  const startPos = (m ?? -1) + 1;
-  const inserted = await db
-    .insert(s.routineExercises)
-    .values(ids.map((exerciseId, i) => ({ routineId, exerciseId, position: startPos + i, restSeconds: user.defaultRestSeconds })))
-    .returning({ id: s.routineExercises.id });
-  const setRows = ids.flatMap((exerciseId, idx) => {
-    const prev = last.get(exerciseId)?.sets;
-    const sets = prev?.length ? prev.map((x) => ({ reps: x.reps, weightKg: x.weightKg })) : [0, 1, 2].map(() => ({ reps: 10, weightKg: 0 }));
-    return sets.map((x, k) => ({ routineExerciseId: inserted[idx].id, position: k, reps: x.reps, weightKg: x.weightKg }));
+  const ids = await filterVisibleExerciseIds(db, user.id, exerciseIds.slice(0, 30));
+  if (!ids.length) throw new Error("Ejercicio no encontrado");
+  const last = await lastSetsByExercise(user.id, ids);
+  await db.transaction(async (tx) => {
+    await tx.select({ id: s.routines.id }).from(s.routines).where(eq(s.routines.id, routineId)).for("no key update");
+    const [{ m }] = await tx.select({ m: max(s.routineExercises.position) }).from(s.routineExercises).where(eq(s.routineExercises.routineId, routineId));
+    const startPos = (m ?? -1) + 1;
+    const inserted = await tx
+      .insert(s.routineExercises)
+      .values(ids.map((exerciseId, i) => ({ routineId, exerciseId, position: startPos + i, restSeconds: user.defaultRestSeconds })))
+      .returning({ id: s.routineExercises.id });
+    const setRows = ids.flatMap((exerciseId, idx) => {
+      const prev = last.get(exerciseId)?.sets;
+      const sets = prev?.length ? prev.map((x) => ({ reps: x.reps, weightKg: x.weightKg })) : [0, 1, 2].map(() => ({ reps: 10, weightKg: 0 }));
+      return sets.map((x, k) => ({ routineExerciseId: inserted[idx].id, position: k, reps: x.reps, weightKg: x.weightKg }));
+    });
+    if (setRows.length) await tx.insert(s.routineSets).values(setRows);
   });
-  if (setRows.length) await db.insert(s.routineSets).values(setRows);
   updateTag(cacheTags.routine(routineId));
   updateTag(cacheTags.routines(user.id));
   refresh();
@@ -328,11 +337,8 @@ export async function saveRoutineSets(reId: number, sets: SetInput[], restSecond
   const user = await requireUser();
   const { routineId } = await ownRoutineExercise(user.id, reId);
   const db = await getDb();
-  await db.delete(s.routineSets).where(eq(s.routineSets.routineExerciseId, reId));
-  const rows = cleanSets(sets).map((x) => ({ position: x.position, reps: x.reps, weightKg: x.weightKg, type: x.type, routineExerciseId: reId }));
-  if (rows.length) await db.insert(s.routineSets).values(rows);
-  if (restSeconds !== undefined)
-    await db.update(s.routineExercises).set({ restSeconds: clamp(Math.round(restSeconds), 0, 900) }).where(eq(s.routineExercises.id, reId));
+  const rows = cleanSets(sets).map((x) => ({ position: x.position, reps: x.reps, weightKg: x.weightKg, type: x.type }));
+  await replaceRoutineSets(db, reId, rows, restSeconds === undefined ? undefined : clamp(Math.round(restSeconds) || 0, 0, 900));
   updateTag(cacheTags.routine(routineId));
   updateTag(cacheTags.routines(user.id));
 }
@@ -351,13 +357,15 @@ export async function saveRoutineExerciseNotes(reId: number, notes: string) {
 export async function savePlan(form: FormData) {
   const user = await requireUser();
   const name = str(form.get("name")) || "Mi plan";
-  const startDate = isValidISODate(str(form.get("startDate"))) ? str(form.get("startDate")) : todayISO();
+  const startDate = isValidISODate(str(form.get("startDate"))) ? str(form.get("startDate")) : todayISO(new Date(), user.reminderTimeZone);
   const cycleWeeks = clamp(Math.round(num(form.get("cycleWeeks"), 1)), 1, 8);
   const db = await getDb();
   const [plan] = await db.select().from(s.plans).where(and(eq(s.plans.userId, user.id), eq(s.plans.isActive, true))).limit(1);
   if (plan) {
-    await db.update(s.plans).set({ name, startDate, cycleWeeks }).where(eq(s.plans.id, plan.id));
-    await db.delete(s.planDays).where(and(eq(s.planDays.planId, plan.id), sql`${s.planDays.weekIndex} >= ${cycleWeeks}`));
+    await db.transaction(async (tx) => {
+      await tx.update(s.plans).set({ name, startDate, cycleWeeks }).where(eq(s.plans.id, plan.id));
+      await tx.delete(s.planDays).where(and(eq(s.planDays.planId, plan.id), sql`${s.planDays.weekIndex} >= ${cycleWeeks}`));
+    });
   } else {
     await db.insert(s.plans).values({ userId: user.id, name, startDate, cycleWeeks });
   }
@@ -378,7 +386,7 @@ type SlotInput = {
 async function validSlot(userId: number, input: SlotInput) {
   if (!["workout", "rest", "activity"].includes(input.kind)) throw new Error("Tipo de día no válido");
   const extras = Array.isArray(input.extraActivities) ? input.extraActivities.map(String) : [];
-  if (extras.some((a) => a === "gym" || !ACTIVITY_TYPES[a])) throw new Error("Actividad no válida");
+  if (extras.some((a) => a === "gym" || !own(ACTIVITY_TYPES, a))) throw new Error("Actividad no válida");
   const slot = normalizeSlot({
     kind: input.kind,
     routineId: input.kind === "workout" ? (input.routineId ?? null) : null,
@@ -390,7 +398,7 @@ async function validSlot(userId: number, input: SlotInput) {
     if (!slot.routineId) throw new Error("Elige una rutina");
     await ownRoutine(userId, slot.routineId);
   }
-  if (slot.kind === "activity" && !ACTIVITY_TYPES[slot.activityType ?? ""]) throw new Error("Actividad no válida");
+  if (slot.kind === "activity" && !own(ACTIVITY_TYPES, slot.activityType)) throw new Error("Actividad no válida");
   return slot;
 }
 
@@ -438,7 +446,7 @@ export async function swapCalendarDays(
   if (fromDate === toDate) {
     return { ok: true, changed: false };
   }
-  const today = todayISO();
+  const today = todayISO(new Date(), user.reminderTimeZone);
   if (fromDate < today || toDate < today) {
     return { ok: false, error: "Solo se pueden mover días de hoy en adelante" };
   }
@@ -573,24 +581,8 @@ async function createRoutineCopyFromSession(db: DB, userId: number, session: { i
 export async function startWorkout(routineId: number | null, date?: string) {
   const user = await requireUser();
   const db = await getDb();
-  const day = date && isValidISODate(date) ? date : todayISO();
-  // Evita sesiones duplicadas por doble pulsación rápida.
-  const recentCutoff = new Date(Date.now() - 10_000);
-  const [[recent], [routine], exs] = await Promise.all([
-    db
-      .select({ id: s.workoutSessions.id })
-      .from(s.workoutSessions)
-      .where(
-        and(
-          eq(s.workoutSessions.userId, user.id),
-          eq(s.workoutSessions.date, day),
-          isNull(s.workoutSessions.endedAt),
-          gte(s.workoutSessions.startedAt, recentCutoff),
-          routineId === null ? isNull(s.workoutSessions.routineId) : eq(s.workoutSessions.routineId, routineId),
-        ),
-      )
-      .orderBy(desc(s.workoutSessions.startedAt))
-      .limit(1),
+  const day = date && isValidISODate(date) ? date : todayISO(new Date(), user.reminderTimeZone);
+  const [[routine], exs] = await Promise.all([
     routineId
       ? db.select().from(s.routines).where(and(eq(s.routines.id, routineId), eq(s.routines.userId, user.id)))
       : Promise.resolve([]),
@@ -602,8 +594,6 @@ export async function startWorkout(routineId: number | null, date?: string) {
           .orderBy(asc(s.routineExercises.position), asc(s.routineExercises.id))
       : Promise.resolve([]),
   ]);
-  if (recent) redirect(`/sesion/${recent.id}`);
-
   let name = "Entrenamiento libre";
   let template: { exerciseId: string; restSeconds: number; notes: string | null; sets: { reps: number; weightKg: number; type: string }[] }[] = [];
   let last = new Map<string, { date: string; sets: { reps: number; weightKg: number; completed: boolean }[] }>();
@@ -630,23 +620,45 @@ export async function startWorkout(routineId: number | null, date?: string) {
       }));
     }
   }
-  const [session] = await db.insert(s.workoutSessions).values({ userId: user.id, routineId, name, date: day }).returning({ id: s.workoutSessions.id });
-  if (template.length) {
-    const insertedExs = await db
-      .insert(s.sessionExercises)
-      .values(template.map((t, i) => ({ sessionId: session.id, exerciseId: t.exerciseId, position: i, restSeconds: t.restSeconds, notes: t.notes })))
-      .returning({ id: s.sessionExercises.id });
-    // Prellenado: mismo nº de series que la plantilla; pesos/reps de la última vez si existen.
-    const setRows = template.flatMap((t, idx) => {
-      const prev = last.get(t.exerciseId)?.sets ?? [];
-      const sessionExerciseId = insertedExs[idx].id;
-      return t.sets.map((x, k) => {
-        const p = prev[k] ?? prev[prev.length - 1];
-        return { sessionExerciseId, position: k, reps: p?.reps ?? x.reps, weightKg: p?.weightKg ?? x.weightKg, type: x.type };
+  const session = await db.transaction(async (tx) => {
+    await lockUser(tx, user.id);
+    // Evita sesiones duplicadas por doble pulsación rápida.
+    const recentCutoff = new Date(Date.now() - 10_000);
+    const [recent] = await tx
+      .select({ id: s.workoutSessions.id })
+      .from(s.workoutSessions)
+      .where(
+        and(
+          eq(s.workoutSessions.userId, user.id),
+          eq(s.workoutSessions.date, day),
+          isNull(s.workoutSessions.endedAt),
+          gte(s.workoutSessions.startedAt, recentCutoff),
+          routineId === null ? isNull(s.workoutSessions.routineId) : eq(s.workoutSessions.routineId, routineId),
+        ),
+      )
+      .orderBy(desc(s.workoutSessions.startedAt))
+      .limit(1);
+    if (recent) return { id: recent.id, created: false };
+    const [session] = await tx.insert(s.workoutSessions).values({ userId: user.id, routineId, name, date: day }).returning({ id: s.workoutSessions.id });
+    if (template.length) {
+      const insertedExs = await tx
+        .insert(s.sessionExercises)
+        .values(template.map((t, i) => ({ sessionId: session.id, exerciseId: t.exerciseId, position: i, restSeconds: t.restSeconds, notes: t.notes })))
+        .returning({ id: s.sessionExercises.id });
+      // Prellenado: mismo nº de series que la plantilla; pesos/reps de la última vez si existen.
+      const setRows = template.flatMap((t, idx) => {
+        const prev = last.get(t.exerciseId)?.sets ?? [];
+        const sessionExerciseId = insertedExs[idx].id;
+        return t.sets.map((x, k) => {
+          const p = prev[k] ?? prev[prev.length - 1];
+          return { sessionExerciseId, position: k, reps: p?.reps ?? x.reps, weightKg: p?.weightKg ?? x.weightKg, type: x.type };
+        });
       });
-    });
-    if (setRows.length) await db.insert(s.sessionSets).values(setRows);
-  }
+      if (setRows.length) await tx.insert(s.sessionSets).values(setRows);
+    }
+    return { id: session.id, created: true };
+  });
+  if (!session.created) redirect(`/sesion/${session.id}`);
   updateTag(cacheTags.openSession(user.id));
   updateTag(cacheTags.calendar(user.id));
   trackAfter(user.id, "workout_started", { routineId: routineId ?? null });
@@ -656,24 +668,26 @@ export async function startWorkout(routineId: number | null, date?: string) {
 export async function addExercisesToSession(sessionId: number, exerciseIds: string[]) {
   const user = await requireUser();
   const session = await ownSession(user.id, sessionId);
-  const ids = exerciseIds.slice(0, 30);
-  if (!ids.length) return;
+  if (!exerciseIds.length) return;
   const db = await getDb();
-  const [[{ m }], last] = await Promise.all([
-    db.select({ m: max(s.sessionExercises.position) }).from(s.sessionExercises).where(eq(s.sessionExercises.sessionId, sessionId)),
-    lastSetsByExercise(user.id, ids, sessionId),
-  ]);
-  const startPos = (m ?? -1) + 1;
-  const inserted = await db
-    .insert(s.sessionExercises)
-    .values(ids.map((exerciseId, i) => ({ sessionId, exerciseId, position: startPos + i, restSeconds: user.defaultRestSeconds })))
-    .returning({ id: s.sessionExercises.id });
-  const setRows = ids.flatMap((exerciseId, idx) => {
-    const prev = last.get(exerciseId)?.sets;
-    const sets = prev?.length ? prev : [0, 1, 2].map(() => ({ reps: 10, weightKg: 0 }));
-    return sets.map((x, k) => ({ sessionExerciseId: inserted[idx].id, position: k, reps: x.reps, weightKg: x.weightKg }));
+  const ids = await filterVisibleExerciseIds(db, user.id, exerciseIds.slice(0, 30));
+  if (!ids.length) throw new Error("Ejercicio no encontrado");
+  const last = await lastSetsByExercise(user.id, ids, sessionId);
+  await db.transaction(async (tx) => {
+    await tx.select({ id: s.workoutSessions.id }).from(s.workoutSessions).where(eq(s.workoutSessions.id, sessionId)).for("no key update");
+    const [{ m }] = await tx.select({ m: max(s.sessionExercises.position) }).from(s.sessionExercises).where(eq(s.sessionExercises.sessionId, sessionId));
+    const startPos = (m ?? -1) + 1;
+    const inserted = await tx
+      .insert(s.sessionExercises)
+      .values(ids.map((exerciseId, i) => ({ sessionId, exerciseId, position: startPos + i, restSeconds: user.defaultRestSeconds })))
+      .returning({ id: s.sessionExercises.id });
+    const setRows = ids.flatMap((exerciseId, idx) => {
+      const prev = last.get(exerciseId)?.sets;
+      const sets = prev?.length ? prev : [0, 1, 2].map(() => ({ reps: 10, weightKg: 0 }));
+      return sets.map((x, k) => ({ sessionExerciseId: inserted[idx].id, position: k, reps: x.reps, weightKg: x.weightKg }));
+    });
+    if (setRows.length) await tx.insert(s.sessionSets).values(setRows);
   });
-  if (setRows.length) await db.insert(s.sessionSets).values(setRows);
   updateTag(cacheTags.session(sessionId));
   if (session.endedAt !== null) updateTag(cacheTags.analytics(user.id));
   refresh();
@@ -696,9 +710,7 @@ export async function saveSessionSets(seId: number, sets: SetInput[]): Promise<{
   const owned = await findOwnedSessionExercise(user.id, seId);
   if (!owned) return { ok: false, missing: true };
   const db = await getDb();
-  await db.delete(s.sessionSets).where(eq(s.sessionSets.sessionExerciseId, seId));
-  const rows = cleanSets(sets).map((x) => ({ ...x, sessionExerciseId: seId }));
-  if (rows.length) await db.insert(s.sessionSets).values(rows);
+  if (!(await replaceSessionSets(db, seId, cleanSets(sets)))) return { ok: false, missing: true };
   updateTag(cacheTags.session(owned.sessionId));
   if (owned.endedAt !== null) updateTag(cacheTags.analytics(user.id));
   return { ok: true };
@@ -744,90 +756,97 @@ export async function finishWorkout(
 ): Promise<{ ok: true } | { ok: false; missing: true }> {
   const user = await requireUser();
   const db = await getDb();
-  const [session] = await db
-    .select()
-    .from(s.workoutSessions)
-    .where(and(eq(s.workoutSessions.id, sessionId), eq(s.workoutSessions.userId, user.id)));
-  if (!session) return { ok: false, missing: true };
-  const wasFinished = session.endedAt !== null;
-  const durationMin = clamp(Math.round(opts.durationMin) || 0, 1, 600);
-  const intensity: Intensity = isIntensity(opts.intensity) ? opts.intensity : "moderate";
-  const kcal = estimateKcal(metFor("gym", intensity), user.bodyWeightKg, durationMin);
-  await db
-    .update(s.workoutSessions)
-    .set({ endedAt: session.endedAt ?? new Date(), durationMin, intensity, kcal, notes: opts.notes?.slice(0, 2000) || null })
-    .where(eq(s.workoutSessions.id, sessionId));
+  // La fila queda bloqueada: un doble envío ve la sesión ya terminada y no duplica el cardio.
+  const result = await db.transaction(async (tx) => {
+    const [session] = await tx
+      .select()
+      .from(s.workoutSessions)
+      .where(and(eq(s.workoutSessions.id, sessionId), eq(s.workoutSessions.userId, user.id)))
+      .for("no key update");
+    if (!session) return null;
+    const wasFinished = session.endedAt !== null;
+    const durationMin = clamp(Math.round(opts.durationMin) || 0, 1, 600);
+    const intensity: Intensity = isIntensity(opts.intensity) ? opts.intensity : "moderate";
+    const kcal = estimateKcal(metFor("gym", intensity), user.bodyWeightKg, durationMin);
+    await tx
+      .update(s.workoutSessions)
+      .set({ endedAt: session.endedAt ?? new Date(), durationMin, intensity, kcal, notes: opts.notes?.slice(0, 2000) || null })
+      .where(eq(s.workoutSessions.id, sessionId));
 
-  let addedCardio = false;
-  if (!wasFinished && opts.cardio && ACTIVITY_TYPES[opts.cardio.type] && opts.cardio.type !== "gym") {
-    const cardioDuration = clamp(Math.round(opts.cardio.durationMin) || 0, 1, 600);
-    const cardioIntensity: Intensity = isIntensity(opts.cardio.intensity) ? opts.cardio.intensity : "moderate";
-    const cardioKcal = estimateKcal(metFor(opts.cardio.type, cardioIntensity), user.bodyWeightKg, cardioDuration);
-    await db.insert(s.activities).values({
-      userId: user.id,
-      type: opts.cardio.type,
-      date: session.date,
-      durationMin: cardioDuration,
-      intensity: cardioIntensity,
-      kcal: cardioKcal,
-      notes: opts.cardio.notes?.trim().slice(0, 500) || null,
-    });
-    addedCardio = true;
-  }
+    let addedCardio = false;
+    if (!wasFinished && opts.cardio && own(ACTIVITY_TYPES, opts.cardio.type) && opts.cardio.type !== "gym") {
+      const cardioDuration = clamp(Math.round(opts.cardio.durationMin) || 0, 1, 600);
+      const cardioIntensity: Intensity = isIntensity(opts.cardio.intensity) ? opts.cardio.intensity : "moderate";
+      const cardioKcal = estimateKcal(metFor(opts.cardio.type, cardioIntensity), user.bodyWeightKg, cardioDuration);
+      await tx.insert(s.activities).values({
+        userId: user.id,
+        type: opts.cardio.type,
+        date: session.date,
+        durationMin: cardioDuration,
+        intensity: cardioIntensity,
+        kcal: cardioKcal,
+        notes: opts.cardio.notes?.trim().slice(0, 500) || null,
+      });
+      addedCardio = true;
+    }
 
-  let updatedRoutineId: number | null = null;
-  let createdRoutine = false;
-  if (opts.routineAction === "update" && session.routineId) {
-    // Reemplaza la rutina entera (ejercicios + sets) con lo de esta sesión.
-    await copySessionExercisesToRoutine(db, sessionId, session.routineId, true);
-    updatedRoutineId = session.routineId;
-  } else if (opts.routineAction === "new" && opts.newRoutineName?.trim()) {
-    // Crea una rutina nueva a partir de los ejercicios de esta sesión.
-    await createRoutineCopyFromSession(db, user.id, session, opts.newRoutineName);
-    createdRoutine = true;
-  } else if (opts.updateRoutine && session.routineId) {
-    // Comportamiento previo: solo actualiza pesos/reps de los ejercicios que ya estaban en la rutina.
-    const [detail, res] = await Promise.all([
-      db.select().from(s.sessionExercises).where(eq(s.sessionExercises.sessionId, sessionId)),
-      db.select().from(s.routineExercises).where(eq(s.routineExercises.routineId, session.routineId)),
-    ]);
-    const allSets = detail.length
-      ? await db
-          .select()
-          .from(s.sessionSets)
-          .where(inArray(s.sessionSets.sessionExerciseId, detail.map((d) => d.id)))
-          .orderBy(asc(s.sessionSets.position))
-      : [];
-    const setsByEx = new Map<number, typeof allSets>();
-    for (const x of allSets) {
-      const arr = setsByEx.get(x.sessionExerciseId);
-      if (arr) arr.push(x);
-      else setsByEx.set(x.sessionExerciseId, [x]);
-    }
-    const routineByEx = new Map(res.map((r) => [r.exerciseId, r]));
-    const targetSetsByReId = new Map<number, typeof allSets>();
-    const notesUpdates: { id: number; notes: string | null }[] = [];
-    for (const se of detail) {
-      const re = routineByEx.get(se.exerciseId);
-      if (!re) continue;
-      targetSetsByReId.set(re.id, setsByEx.get(se.id) ?? []);
-      if (se.notes !== re.notes) {
-        notesUpdates.push({ id: re.id, notes: se.notes });
-      }
-    }
-    const targetReIds = [...targetSetsByReId.keys()];
-    if (targetReIds.length) {
-      await db.delete(s.routineSets).where(inArray(s.routineSets.routineExerciseId, targetReIds));
-      const newSets = [...targetSetsByReId.entries()].flatMap(([routineExerciseId, sets]) =>
-        sets.map((x, i) => ({ routineExerciseId, position: i, reps: x.reps, weightKg: x.weightKg, type: x.type })),
-      );
-      if (newSets.length) await db.insert(s.routineSets).values(newSets);
-      for (const u of notesUpdates) {
-        await db.update(s.routineExercises).set({ notes: u.notes }).where(eq(s.routineExercises.id, u.id));
-      }
+    let updatedRoutineId: number | null = null;
+    let createdRoutine = false;
+    if (opts.routineAction === "update" && session.routineId) {
+      // Reemplaza la rutina entera (ejercicios + sets) con lo de esta sesión.
+      await copySessionExercisesToRoutine(tx, sessionId, session.routineId, true);
       updatedRoutineId = session.routineId;
+    } else if (opts.routineAction === "new" && opts.newRoutineName?.trim()) {
+      // Crea una rutina nueva a partir de los ejercicios de esta sesión.
+      await createRoutineCopyFromSession(tx, user.id, session, opts.newRoutineName);
+      createdRoutine = true;
+    } else if (opts.updateRoutine && session.routineId) {
+      // Comportamiento previo: solo actualiza pesos/reps de los ejercicios que ya estaban en la rutina.
+      const [detail, res] = await Promise.all([
+        tx.select().from(s.sessionExercises).where(eq(s.sessionExercises.sessionId, sessionId)),
+        tx.select().from(s.routineExercises).where(eq(s.routineExercises.routineId, session.routineId)),
+      ]);
+      const allSets = detail.length
+        ? await tx
+            .select()
+            .from(s.sessionSets)
+            .where(inArray(s.sessionSets.sessionExerciseId, detail.map((d) => d.id)))
+            .orderBy(asc(s.sessionSets.position))
+        : [];
+      const setsByEx = new Map<number, typeof allSets>();
+      for (const x of allSets) {
+        const arr = setsByEx.get(x.sessionExerciseId);
+        if (arr) arr.push(x);
+        else setsByEx.set(x.sessionExerciseId, [x]);
+      }
+      const routineByEx = new Map(res.map((r) => [r.exerciseId, r]));
+      const targetSetsByReId = new Map<number, typeof allSets>();
+      const notesUpdates: { id: number; notes: string | null }[] = [];
+      for (const se of detail) {
+        const re = routineByEx.get(se.exerciseId);
+        if (!re) continue;
+        targetSetsByReId.set(re.id, setsByEx.get(se.id) ?? []);
+        if (se.notes !== re.notes) {
+          notesUpdates.push({ id: re.id, notes: se.notes });
+        }
+      }
+      const targetReIds = [...targetSetsByReId.keys()];
+      if (targetReIds.length) {
+        await tx.delete(s.routineSets).where(inArray(s.routineSets.routineExerciseId, targetReIds));
+        const newSets = [...targetSetsByReId.entries()].flatMap(([routineExerciseId, sets]) =>
+          sets.map((x, i) => ({ routineExerciseId, position: i, reps: x.reps, weightKg: x.weightKg, type: x.type })),
+        );
+        if (newSets.length) await tx.insert(s.routineSets).values(newSets);
+        for (const u of notesUpdates) {
+          await tx.update(s.routineExercises).set({ notes: u.notes }).where(eq(s.routineExercises.id, u.id));
+        }
+        updatedRoutineId = session.routineId;
+      }
     }
-  }
+    return { session, wasFinished, durationMin, intensity, addedCardio, updatedRoutineId, createdRoutine };
+  });
+  if (!result) return { ok: false, missing: true };
+  const { session, wasFinished, durationMin, intensity, addedCardio, updatedRoutineId, createdRoutine } = result;
   updateTag(cacheTags.session(sessionId));
   updateTag(cacheTags.openSession(user.id));
   updateTag(cacheTags.calendar(user.id));
@@ -860,7 +879,8 @@ export async function updateRoutineFromSession(sessionId: number): Promise<void>
   const session = await ownSession(user.id, sessionId);
   if (!session.routineId) throw new Error("La sesión no tiene rutina asociada");
   const db = await getDb();
-  await copySessionExercisesToRoutine(db, sessionId, session.routineId, true);
+  const routineId = session.routineId;
+  await db.transaction((tx) => copySessionExercisesToRoutine(tx, sessionId, routineId, true));
   updateTag(cacheTags.routine(session.routineId));
   updateTag(cacheTags.routines(user.id));
   refresh();
@@ -871,7 +891,7 @@ export async function createRoutineFromSession(sessionId: number, name: string):
   const session = await ownSession(user.id, sessionId);
   if (!name.trim()) throw new Error("Pon un nombre a la rutina");
   const db = await getDb();
-  await createRoutineCopyFromSession(db, user.id, session, name);
+  await db.transaction((tx) => createRoutineCopyFromSession(tx, user.id, session, name));
   updateTag(cacheTags.routines(user.id));
   updateTag(cacheTags.routineOptions(user.id));
   refresh();
@@ -902,7 +922,7 @@ export async function logActivity(_: FormState, form: FormData): Promise<FormSta
   const intensity = str(form.get("intensity"));
   const measure = str(form.get("measure")) || "minutes";
   const userNotes = str(form.get("notes"));
-  if (!ACTIVITY_TYPES[type]) return { error: "Elige una actividad" };
+  if (!own(ACTIVITY_TYPES, type)) return { error: "Elige una actividad" };
   if (!isValidISODate(date)) return { error: "Fecha no válida" };
   if (!isIntensity(intensity)) return { error: "Intensidad no válida" };
 
@@ -983,7 +1003,9 @@ export async function createCustomExercise(_: FormState, form: FormData): Promis
   const equipment = str(form.get("equipment")) || "other";
   const image = str(form.get("image"));
   if (name.length < 2) return { error: "Pon un nombre" };
-  if (!primaryMuscle) return { error: "Elige el músculo" };
+  if (name.length > 100) return { error: "El nombre es demasiado largo (máximo 100 caracteres)" };
+  if (!own(MUSCLES, primaryMuscle)) return { error: "Elige el músculo" };
+  if (!own(EQUIPMENT, equipment)) return { error: "Elige el material" };
   if (image && !/^https:\/\/\S+$/.test(image)) return { error: "La imagen debe ser una URL https" };
   const db = await getDb();
   const id = `u${user.id}_${name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_").slice(0, 40)}_${Date.now().toString(36)}`;
@@ -1226,47 +1248,6 @@ export async function disconnectGeminiConfig() {
 
 /* ───────────── Comidas y Macros ───────────── */
 
-export async function syncIntakeFromMealsDb(db: DB, userId: number, date: string) {
-  const rows = await db
-    .select({
-      kcal: s.mealLogs.kcal,
-      proteinG: s.mealLogs.proteinG,
-      carbsG: s.mealLogs.carbsG,
-      fatG: s.mealLogs.fatG,
-    })
-    .from(s.mealLogs)
-    .where(and(eq(s.mealLogs.userId, userId), eq(s.mealLogs.date, date)));
-
-  if (rows.length > 0) {
-    const sum = summarizeDailyMeals(rows);
-    await db
-      .insert(s.intakeLogs)
-      .values({
-        userId,
-        date,
-        kcal: sum.kcal,
-        proteinG: sum.proteinG,
-        carbsG: sum.carbsG,
-        fatG: sum.fatG,
-        source: "meals",
-      })
-      .onConflictDoUpdate({
-        target: [s.intakeLogs.userId, s.intakeLogs.date],
-        set: {
-          kcal: sum.kcal,
-          proteinG: sum.proteinG,
-          carbsG: sum.carbsG,
-          fatG: sum.fatG,
-          source: "meals",
-        },
-      });
-  } else {
-    await db
-      .delete(s.intakeLogs)
-      .where(and(eq(s.intakeLogs.userId, userId), eq(s.intakeLogs.date, date), eq(s.intakeLogs.source, "meals")));
-  }
-}
-
 export type SaveMealPayload = {
   date: string;
   mealType: string;
@@ -1307,7 +1288,7 @@ export async function saveMealLog(payload: SaveMealPayload): Promise<{ ok: boole
     : [];
 
   const db = await getDb();
-  await db.insert(s.mealLogs).values({
+  await insertMealDb(db, {
     userId: user.id,
     date,
     mealType,
@@ -1324,7 +1305,6 @@ export async function saveMealLog(payload: SaveMealPayload): Promise<{ ok: boole
     isFavorite: Boolean(payload.isFavorite),
   });
 
-  await syncIntakeFromMealsDb(db, user.id, date);
   updateTag(cacheTags.meals(user.id));
   updateTag(cacheTags.energy(user.id));
   updateTag(cacheTags.coach(user.id));
@@ -1336,13 +1316,7 @@ export async function saveMealLog(payload: SaveMealPayload): Promise<{ ok: boole
 export async function deleteMealLog(mealId: number) {
   const user = await requireUser();
   const db = await getDb();
-  const [row] = await db
-    .select({ id: s.mealLogs.id, date: s.mealLogs.date })
-    .from(s.mealLogs)
-    .where(and(eq(s.mealLogs.id, mealId), eq(s.mealLogs.userId, user.id)));
-  if (!row) return;
-  await db.delete(s.mealLogs).where(eq(s.mealLogs.id, mealId));
-  await syncIntakeFromMealsDb(db, user.id, row.date);
+  if (!(await deleteMealDb(db, user.id, mealId))) return;
   updateTag(cacheTags.meals(user.id));
   updateTag(cacheTags.energy(user.id));
   updateTag(cacheTags.coach(user.id));
@@ -1372,7 +1346,7 @@ export async function addFavoriteMealToDate(favoriteId: number, date: string, me
   if (!fav) return;
   const today = todayISO(new Date(), user.reminderTimeZone);
   const targetDate = isValidISODate(date) ? date : today;
-  await db.insert(s.mealLogs).values({
+  await insertMealDb(db, {
     userId: user.id,
     date: targetDate,
     mealType: mealType && isMealType(mealType) ? mealType : fav.mealType,
@@ -1385,7 +1359,6 @@ export async function addFavoriteMealToDate(favoriteId: number, date: string, me
     source: "favorite",
     isFavorite: false,
   });
-  await syncIntakeFromMealsDb(db, user.id, targetDate);
   updateTag(cacheTags.meals(user.id));
   updateTag(cacheTags.energy(user.id));
   updateTag(cacheTags.coach(user.id));
@@ -1401,7 +1374,10 @@ export async function applyCoachAction(
   const user = await requireUser();
   const db = await getDb();
 
-  if (action.type === "increase_routine_weight") {
+  if (action?.type === "increase_routine_weight") {
+    if (!isDbId(action.routineId) || typeof action.exerciseId !== "string" || !Number.isFinite(Number(action.nextWeightKg))) {
+      return { ok: false, error: "Propuesta no válida" };
+    }
     const [routine] = await db
       .select({ id: s.routines.id, name: s.routines.name })
       .from(s.routines)
@@ -1423,7 +1399,8 @@ export async function applyCoachAction(
 
     updateTag(cacheTags.routine(routine.id));
     updateTag(cacheTags.routines(user.id));
-  } else if (action.type === "add_plan_cardio") {
+  } else if (action?.type === "add_plan_cardio") {
+    if (!Number.isFinite(action.weekday)) return { ok: false, error: "Propuesta no válida" };
     const [plan] = await db
       .select()
       .from(s.plans)
@@ -1432,7 +1409,7 @@ export async function applyCoachAction(
     if (!plan) return { ok: false, error: "Primero crea un plan semanal activo en Plan" };
 
     const wd = clamp(Math.round(action.weekday), 1, 7);
-    const actType = ACTIVITY_TYPES[action.activityType] ? action.activityType : "walking";
+    const actType = own(ACTIVITY_TYPES, action.activityType) ? action.activityType : "walking";
     const [existingCell] = await db
       .select()
       .from(s.planDays)
@@ -1463,7 +1440,8 @@ export async function applyCoachAction(
 
     updateTag(cacheTags.plan(user.id));
     updateTag(cacheTags.calendar(user.id));
-  } else if (action.type === "update_daily_kcal_target") {
+  } else if (action?.type === "update_daily_kcal_target") {
+    if (!Number.isFinite(action.targetDailyKcal)) return { ok: false, error: "Propuesta no válida" };
     const kcal = clamp(Math.round(action.targetDailyKcal), 1200, 6000);
     await db
       .insert(s.userGoals)
@@ -1477,7 +1455,7 @@ export async function applyCoachAction(
     return { ok: false, error: "Acción no reconocida" };
   }
 
-  if (insightId) {
+  if (isDbId(insightId)) {
     await db
       .update(s.coachInsights)
       .set({ status: "applied" })

@@ -20,7 +20,7 @@ export default function CalendarPage({ searchParams }: PageProps<"/calendario">)
 
 async function CalendarContent({ searchParams }: Pick<PageProps<"/calendario">, "searchParams">) {
   const [user, sp] = await Promise.all([requireUser(), searchParams]);
-  const today = await getToday();
+  const today = await getToday(user.reminderTimeZone);
   const selected = isValidISODate(sp.d) ? sp.d : today;
   const month = isValidISODate(sp.m) ? startOfMonth(sp.m) : startOfMonth(selected);
   const moveParam = isValidISODate(sp.move) && sp.move >= today ? sp.move : null;
