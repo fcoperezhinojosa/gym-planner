@@ -2,6 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { createApiToken, revokeApiToken } from "@/app/actions";
+import { buildMcpStarterPrompt } from "@/lib/mcp-guide";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 import { Button, input, label } from "./ui";
@@ -14,6 +15,7 @@ export function ApiTokens({ tokens, baseUrl }: { tokens: TokenRow[]; baseUrl: st
   const [state, action, pending] = useActionState(createApiToken, undefined);
   const [revoking, start] = useTransition();
   const [revokingToken, setRevokingToken] = useState<{ id: number; name: string } | null>(null);
+  const starterPrompt = buildMcpStarterPrompt(baseUrl);
 
   return (
     <div className="space-y-4">
@@ -91,6 +93,31 @@ export function ApiTokens({ tokens, baseUrl }: { tokens: TokenRow[]; baseUrl: st
             <code> GET /api/v1/today</code>). Cualquier IA con acceso HTTP puede usarla con el mismo token.
           </p>
           <p>El enlace a la rutina de hoy se abre en tu móvil con tu sesión iniciada.</p>
+          <p>
+            El servidor MCP envía automáticamente estas instrucciones al conectarse y expone los prompts{" "}
+            <code>onboarding</code>, <code>workout_reminder</code>, <code>meal_reminder</code>,{" "}
+            <code>daily_briefing</code> y <code>weekly_review</code>, además del recurso{" "}
+            <code>gym-planner://guide</code>.
+          </p>
+          <div className="space-y-2 pt-2">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-fg">Prompt de inicialización (Claude, Instinct, ChatGPT)</strong>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  navigator.clipboard?.writeText(starterPrompt);
+                  toast("Prompt copiado");
+                }}
+              >
+                Copiar prompt
+              </Button>
+            </div>
+            <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-bg p-3 text-xs text-fg">
+              {starterPrompt}
+            </pre>
+          </div>
         </div>
       </details>
 

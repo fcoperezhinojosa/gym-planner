@@ -2,6 +2,13 @@ import "server-only";
 import { ApiError } from "./api-core";
 import { authenticate, type ApiPrincipal } from "./api-tokens";
 import { TOOLS, runTool } from "./api-tools";
+import {
+  MCP_GUIDE_URI,
+  MCP_PROMPTS,
+  buildMcpGuideMarkdown,
+  buildMcpInstructions,
+  getMcpPrompt,
+} from "./mcp-guide";
 import { stripNul } from "./parse";
 
 const MAX_BODY = 200_000;
@@ -159,14 +166,57 @@ async function rpc(msg: Rpc, principal: ApiPrincipal, baseUrl: string) {
       const asked = String(msg.params?.protocolVersion ?? "");
       return ok({
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, prompts: {}, resources: {} },
         serverInfo: { name: "gym-planner", version: "1.0.0" },
-        instructions:
-          "Gym Planner: consulta qué toca hoy (get_today devuelve un `link` para pasar al usuario), analiza su entreno (get_analytics) y crea rutinas y ejercicios. Busca siempre el ejercicio con search_exercises antes de crear uno nuevo.",
+        instructions: buildMcpInstructions(principal.scope, baseUrl),
       });
     }
     case "ping":
       return ok({});
+    case "prompts/list":
+      return ok({
+        prompts: MCP_PROMPTS.map((p) => ({
+          name: p.name,
+          title: p.title,
+          description: p.description,
+          arguments: p.arguments,
+        })),
+      });
+    case "prompts/get": {
+      const name = String(msg.params?.name ?? "");
+      const args = (typeof msg.params?.arguments === "object" && msg.params.arguments !== null
+        ? msg.params.arguments
+        : {}) as Record<string, unknown>;
+      const prompt = getMcpPrompt(name, args, baseUrl);
+      if (!prompt) return fail(-32602, `Prompt desconocido: ${name}`);
+      return ok(prompt);
+    }
+    case "resources/list":
+      return ok({
+        resources: [
+          {
+            uri: MCP_GUIDE_URI,
+            name: "gym-planner-guide",
+            title: "Guía de uso de Gym Planner MCP",
+            description:
+              "Instrucciones de onboarding (horarios de gimnasio, recordatorio de foto de comida y briefing diario) y guía de herramientas MCP.",
+            mimeType: "text/markdown",
+          },
+        ],
+      });
+    case "resources/read": {
+      const uri = String(msg.params?.uri ?? "");
+      if (uri !== MCP_GUIDE_URI) return fail(-32602, `Recurso no encontrado: ${uri}`);
+      return ok({
+        contents: [
+          {
+            uri: MCP_GUIDE_URI,
+            mimeType: "text/markdown",
+            text: buildMcpGuideMarkdown(baseUrl),
+          },
+        ],
+      });
+    }
     case "tools/list":
       return ok({
         tools: TOOLS.filter((t) => !t.write || principal.scope === "edit").map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
