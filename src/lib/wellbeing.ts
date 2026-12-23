@@ -456,6 +456,8 @@ export function computeFactorInsights(
 
 /**
  * Resume el bienestar y salud de un año completo o un mes concreto (1..12).
+ * Los días se cuentan solo dentro del periodo; los episodios que lo tocan se incluyen enteros,
+ * con su duración real, aunque empiecen antes o terminen después.
  */
 export function summarizeWellbeingPeriod(
   allLogs: WellbeingLogEntry[],
@@ -474,7 +476,12 @@ export function summarizeWellbeingPeriod(
     monthPrefix ? l.date.startsWith(monthPrefix) : l.date.startsWith(yearPrefix),
   );
 
-  const episodes = groupUnwellEpisodes(periodLogs);
+  // Se agrupa sobre todos los registros para no partir los episodios que cruzan de mes o de año.
+  const allEpisodes = groupUnwellEpisodes(uniqueAll);
+  const episodesTouching = (prefix: string) =>
+    allEpisodes.filter((ep) => ep.logs.some((l) => l.date.startsWith(prefix)));
+  const periodPrefix = monthPrefix ?? yearPrefix;
+  const episodes = episodesTouching(periodPrefix);
   const unwellLogs = periodLogs.filter((l) => isUnwellStatus(l.status));
   const goodDays = periodLogs.filter((l) => WELLBEING_STATUSES[l.status].isPositive).length;
   const lowEnergyDays = periodLogs.filter((l) => l.status === "low_energy").length;
@@ -492,7 +499,11 @@ export function summarizeWellbeingPeriod(
     tagDays.set(primary, (tagDays.get(primary) ?? 0) + 1);
   }
   for (const ep of episodes) {
-    tagEpisodes.set(ep.primaryTag, (tagEpisodes.get(ep.primaryTag) ?? 0) + 1);
+    // Un episodio cuenta una vez para cada síntoma principal que tuvo algún día del periodo.
+    const epTags = new Set(
+      ep.logs.filter((l) => l.date.startsWith(periodPrefix)).map(wellbeingPrimarySymptom),
+    );
+    for (const tag of epTags) tagEpisodes.set(tag, (tagEpisodes.get(tag) ?? 0) + 1);
   }
 
   const byIllnessTag: IllnessTagBreakdown[] = [...tagDays.entries()]
@@ -509,7 +520,6 @@ export function summarizeWellbeingPeriod(
     .sort((a, b) => b.days - a.days || b.episodes - a.episodes);
 
   const yearLogs = uniqueAll.filter((l) => l.date.startsWith(yearPrefix));
-  const yearEpisodes = groupUnwellEpisodes(yearLogs);
   const byMonth: MonthlyWellbeingBucket[] = MONTHS.map((name, idx) => {
     const m = idx + 1;
     const prefix = `${year}-${String(m).padStart(2, "0")}-`;
@@ -522,7 +532,7 @@ export function summarizeWellbeingPeriod(
       loggedDays: mLogs.length,
       goodDays: mLogs.filter((l) => WELLBEING_STATUSES[l.status].isPositive).length,
       unwellDays: mLogs.filter((l) => isUnwellStatus(l.status)).length,
-      episodes: yearEpisodes.filter((ep) => ep.startDate.startsWith(prefix)).length,
+      episodes: episodesTouching(prefix).length,
       avgEnergy:
         mEnergies.length > 0
           ? Math.round((mEnergies.reduce((a, x) => a + x, 0) / mEnergies.length) * 10) / 10
@@ -539,7 +549,10 @@ export function summarizeWellbeingPeriod(
   const unwellDays = unwellLogs.length;
   const episodeCount = episodes.length;
   const longestEpisodeDays = episodes.reduce((max, ep) => Math.max(max, ep.dayCount), 0);
-  const avgEpisodeDays = episodeCount > 0 ? Math.round((unwellDays / episodeCount) * 10) / 10 : 0;
+  const avgEpisodeDays =
+    episodeCount > 0
+      ? Math.round((episodes.reduce((a, ep) => a + ep.dayCount, 0) / episodeCount) * 10) / 10
+      : 0;
 
   return {
     year,

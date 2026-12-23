@@ -169,6 +169,51 @@ describe("wellbeing helpers", () => {
     expect(decSummary.byIllnessTag[0].tag).toBe("stomach");
   });
 
+  const sick = (date: string, tag: WellbeingLogEntry["tags"][number]): WellbeingLogEntry => ({
+    date, status: "sick", energy: 2, tags: [tag], severity: "moderate", notes: null,
+  });
+
+  it("cuenta el episodio en cada síntoma principal que aparece en él", () => {
+    const logs = [sick("2026-12-01", "fever"), sick("2026-12-02", "fever"), sick("2026-12-03", "stomach")];
+    const s = summarizeWellbeingPeriod(logs, new Set(), 2026);
+    expect(s.episodeCount).toBe(1);
+    expect(s.byIllnessTag).toMatchObject([
+      { tag: "fever", days: 2, episodes: 1 },
+      { tag: "stomach", days: 1, episodes: 1 },
+    ]);
+  });
+
+  it("no parte los episodios que cruzan de mes", () => {
+    const logs = [
+      sick("2026-11-29", "fever"),
+      sick("2026-11-30", "fever"),
+      sick("2026-12-01", "stomach"),
+      sick("2026-12-02", "stomach"),
+    ];
+    const dec = summarizeWellbeingPeriod(logs, new Set(), 2026, 12);
+    expect(dec.unwellDays).toBe(2);
+    expect(dec.episodeCount).toBe(1);
+    expect(dec.longestEpisodeDays).toBe(4);
+    expect(dec.avgEpisodeDays).toBe(4);
+    expect(dec.episodes[0]).toMatchObject({ startDate: "2026-11-29", endDate: "2026-12-02", dayCount: 4 });
+    // Los motivos solo cuentan los días del propio mes.
+    expect(dec.byIllnessTag).toMatchObject([{ tag: "stomach", days: 2, episodes: 1 }]);
+    expect(dec.byMonth[10]).toMatchObject({ unwellDays: 2, episodes: 1 });
+    expect(dec.byMonth[11]).toMatchObject({ unwellDays: 2, episodes: 1 });
+    expect(summarizeWellbeingPeriod(logs, new Set(), 2026).episodeCount).toBe(1);
+  });
+
+  it("no parte los episodios que cruzan de año", () => {
+    const logs = [sick("2026-12-31", "cold"), sick("2027-01-01", "cold"), sick("2027-01-02", "cold")];
+    for (const [year, days] of [[2026, 1], [2027, 2]]) {
+      const s = summarizeWellbeingPeriod(logs, new Set(), year);
+      expect(s.unwellDays).toBe(days);
+      expect(s.episodes).toHaveLength(1);
+      expect(s.episodes[0].dayCount).toBe(3);
+    }
+    expect(summarizeWellbeingPeriod(logs, new Set(), 2025).episodes).toEqual([]);
+  });
+
   it("devuelve valores vacíos limpios cuando no hay registros", () => {
     const empty = summarizeWellbeingPeriod([], new Set(), 2026);
     expect(empty.totalLoggedDays).toBe(0);
