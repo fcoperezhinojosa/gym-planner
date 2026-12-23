@@ -326,9 +326,11 @@ async function TodayContent() {
             )}
           </DayRing>
 
-          <div className="flex flex-wrap items-center justify-center [&>button]:h-9 [&>button]:rounded-lg [&>button]:text-sm [&>button]:font-semibold [&>button]:text-muted md:[&>button]:h-11">
-            <AddActivityToggle className="text-muted">{activityForm}</AddActivityToggle>
-          </div>
+          {day.wellbeingLog?.status !== "sick" && (
+            <div className="flex flex-wrap items-center justify-center [&>button]:h-9 [&>button]:rounded-lg [&>button]:text-sm [&>button]:font-semibold [&>button]:text-muted md:[&>button]:h-11">
+              <AddActivityToggle className="text-muted">{activityForm}</AddActivityToggle>
+            </div>
+          )}
         </>
       ) : (
         <TodayPlanProvider date={today} current={day.planned} isOverride={day.planned.source === "override"} routines={routineOptions}>

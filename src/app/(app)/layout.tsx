@@ -50,7 +50,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <NavWithUser />
       </Suspense>
       <AppUpdateBanner />
-      <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-3 md:px-8 md:pb-12 md:pt-4">{children}</main>
+      <main className="mx-auto w-full max-w-3xl px-4 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-3 md:px-8 md:pb-12 md:pt-4">{children}</main>
     </div>
   );
 }
