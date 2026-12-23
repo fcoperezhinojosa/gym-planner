@@ -264,6 +264,10 @@ export function CalendarView({
   const isWellbeingLayer = !movingSource && calendarLayer === "wellbeing";
 
   function selectDay(date: string, moveDate: string | null = movingSource?.date ?? null) {
+    if (date !== selected) {
+      setActivityFormDate(null);
+      setPlanEditor(null);
+    }
     setSelected(date);
     syncUrl(date, moveDate);
   }
@@ -827,9 +831,16 @@ export function CalendarView({
                 initial={planEditor.mode === "add" ? withExtraActivity(sel.planned) : sel.planned}
                 isOverride={sel.planned.source === "override"}
                 routines={routineOptions}
-                title={planEditor.mode === "add" ? "Planificar otra actividad" : "Cambiar el plan de este día"}
+                title={
+                  planEditor.mode === "edit"
+                    ? "Cambiar el plan de este día"
+                    : sel.planned.kind === "rest"
+                      ? "Planificar actividad"
+                      : "Planificar otra actividad"
+                }
                 hint="Solo afecta a este día; el resto de la semana no cambia."
-                onClose={() => setPlanEditor(null)}
+                // Si el guardado termina con otro editor ya abierto, no lo cierra.
+                onClose={() => setPlanEditor((cur) => (cur === planEditor ? null : cur))}
               />
             ) : (
               <div className="space-y-2.5">
@@ -997,7 +1008,7 @@ export function CalendarView({
               : `¿Cómo fue el ${formatDayShort(wellbeingSheetDay.date)}?`
             : "Bienestar"
         }
-        onClose={() => setWellbeingSheetDate(null)}
+        onClose={() => setWellbeingSheetDate((cur) => (cur === wellbeingSheetDate ? null : cur))}
       />
     </div>
   );
