@@ -9,7 +9,7 @@ import { toast } from "./Toast";
 import { Button } from "./ui";
 
 /** Abre el editor con una actividad más ya añadida (en descanso, pasa a ser la principal). */
-function withExtraActivity(slot: DaySlot): DaySlot {
+export function withExtraActivity(slot: DaySlot): DaySlot {
   if (slot.kind === "rest") return { ...slot, kind: "activity", activityType: "walking", extraActivities: [] };
   const used = new Set([...slot.extraActivities, slot.activityType]);
   const next = ["walking", "elliptical", "padel", "running", "cycling"].find((a) => !used.has(a)) ?? "other";
