@@ -3,16 +3,16 @@ import { Suspense } from "react";
 import { cacheLife } from "next/cache";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { logout } from "@/app/actions";
 import { ApiTokens } from "@/components/ApiTokens";
 import { AppVersionCard } from "@/components/AppVersionCard";
 import { GeminiConfigCard } from "@/components/GeminiConfigCard";
 import { GoalsCard } from "@/components/GoalsCard";
+import { LogoutButton } from "@/components/LogoutButton";
 import { NativeRestTimerCard } from "@/components/NativeRestTimerCard";
 import { NotificationsCard } from "@/components/NotificationsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ProfileForm } from "@/components/ProfileForm";
-import { Button, Card, PageHeader } from "@/components/ui";
+import { Card, PageHeader } from "@/components/ui";
 import { getUserAiPublicConfig } from "@/lib/ai/provider";
 import { isAdminUser } from "@/lib/admin";
 import { requireUser, type CurrentUser } from "@/lib/auth";
@@ -174,9 +174,7 @@ export default async function ProfilePage() {
         <ApiTokensSection userId={user.id} />
       </Suspense>
       <AppVersionCard />
-      <form action={logout}>
-        <Button variant="secondary" className="w-full">Cerrar sesión</Button>
-      </form>
+      <LogoutButton />
     </div>
   );
 }

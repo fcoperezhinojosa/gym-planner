@@ -59,6 +59,32 @@ function ensureVapid() {
   vapidInitialized = true;
 }
 
+/** Un servicio push que no responde no puede retener el envío a los demás. */
+const PUSH_TIMEOUT_MS = 10_000;
+const REMINDER_BATCH = 5;
+
+type ReminderOutcome = "notified" | "skipped" | "failed";
+
+/** Procesa a los usuarios en grupos pequeños. El fallo de uno se anota y no detiene a los demás. */
+async function processReminders<T extends { id: number }>(
+  users: T[],
+  handle: (user: T) => Promise<ReminderOutcome>,
+): Promise<Record<ReminderOutcome, number>> {
+  const counts = { notified: 0, skipped: 0, failed: 0 };
+  for (let i = 0; i < users.length; i += REMINDER_BATCH) {
+    const outcomes = await Promise.all(
+      users.slice(i, i + REMINDER_BATCH).map((user) =>
+        handle(user).catch((err: unknown): ReminderOutcome => {
+          console.error(`[push] Error procesando el recordatorio del usuario ${user.id}:`, err);
+          return "failed";
+        }),
+      ),
+    );
+    for (const outcome of outcomes) counts[outcome] += 1;
+  }
+  return counts;
+}
+
 export async function sendPushToUser(
   userId: number,
   payload: PushPayload,
@@ -88,7 +114,7 @@ export async function sendPushToUser(
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
           body,
-          { TTL: 60 * 60 * 6 },
+          { TTL: 60 * 60 * 6, timeout: PUSH_TIMEOUT_MS },
         );
         sent += 1;
         await db
@@ -167,15 +193,10 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
       ),
     );
 
-  let notified = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  for (const user of candidateUsers) {
+  const counts = await processReminders(candidateUsers, async (user) => {
     const { date: today, hour } = localHourAndDate(now, user.reminderTimeZone);
     if (hour !== user.reminderHour || user.reminderLastSentDate === today) {
-      skipped += 1;
-      continue;
+      return "skipped";
     }
 
     const [todayActivities, todayIntake, goalRow, todayWellbeing] = await Promise.all([
@@ -224,8 +245,7 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
     });
 
     if (!decision.shouldSend) {
-      skipped += 1;
-      continue;
+      return "skipped";
     }
 
     const payload = buildReminderPayload({
@@ -237,19 +257,16 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
 
     const result = await sendPushToUser(user.id, payload);
     if (result.sent > 0) {
-      notified += 1;
       await db
         .update(s.users)
         .set({ reminderLastSentDate: decision.today })
         .where(eq(s.users.id, user.id));
-    } else if (result.failed > 0) {
-      failed += 1;
-    } else {
-      skipped += 1;
+      return "notified";
     }
-  }
+    return result.failed > 0 ? "failed" : "skipped";
+  });
 
-  return { checked: candidateUsers.length, notified, skipped, failed };
+  return { checked: candidateUsers.length, ...counts };
 }
 
 export async function resolveUserPlanForDate(
@@ -352,11 +369,7 @@ export async function runWorkoutReminders(now: Date = new Date()): Promise<{
       ),
     );
 
-  let notified = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  for (const user of candidateUsers) {
+  const counts = await processReminders(candidateUsers, async (user) => {
     const { date: today, hour, minute } = localTimeAndDate(now, user.reminderTimeZone);
     const targetSlot = normalizeWorkoutMinute(user.workoutReminderMinute);
     const currentSlot = normalizeWorkoutMinute(minute);
@@ -365,8 +378,7 @@ export async function runWorkoutReminders(now: Date = new Date()): Promise<{
       currentSlot !== targetSlot ||
       user.workoutReminderLastSentDate === today
     ) {
-      skipped += 1;
-      continue;
+      return "skipped";
     }
 
     const [planned, todaySessions, todayWellbeing] = await Promise.all([
@@ -417,8 +429,7 @@ export async function runWorkoutReminders(now: Date = new Date()): Promise<{
     });
 
     if (!decision.shouldSend) {
-      skipped += 1;
-      continue;
+      return "skipped";
     }
 
     const picked = pickWorkoutMotivationMessage({
@@ -430,7 +441,6 @@ export async function runWorkoutReminders(now: Date = new Date()): Promise<{
 
     const result = await sendPushToUser(user.id, picked.payload);
     if (result.sent > 0) {
-      notified += 1;
       await db
         .update(s.users)
         .set({
@@ -438,12 +448,10 @@ export async function runWorkoutReminders(now: Date = new Date()): Promise<{
           workoutReminderLastMsgIdx: picked.index,
         })
         .where(eq(s.users.id, user.id));
-    } else if (result.failed > 0) {
-      failed += 1;
-    } else {
-      skipped += 1;
+      return "notified";
     }
-  }
+    return result.failed > 0 ? "failed" : "skipped";
+  });
 
-  return { checked: candidateUsers.length, notified, skipped, failed };
+  return { checked: candidateUsers.length, ...counts };
 }

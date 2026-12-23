@@ -223,6 +223,25 @@ export function groupSetsIntoExerciseSessions(
   });
 }
 
+/**
+ * Medias de kcal y balance de los días anteriores a hoy con comida apuntada.
+ * Hoy no cuenta: con solo el desayuno registrado parecería un déficit enorme.
+ */
+export function averagePastIntake(
+  days: { date: string; intake: number | null; gym: number; other: number }[],
+  today: string,
+  baseKcal: number,
+): { avgIntake: number | null; avgBalance: number | null } {
+  const known = days.filter((d) => d.date < today && d.intake !== null);
+  if (!known.length) return { avgIntake: null, avgBalance: null };
+  const intake = known.reduce((a, d) => a + (d.intake ?? 0), 0);
+  const spent = known.reduce((a, d) => a + baseKcal + d.gym + d.other, 0);
+  return {
+    avgIntake: Math.round(intake / known.length),
+    avgBalance: Math.round((intake - spent) / known.length),
+  };
+}
+
 export function buildDeterministicInsights(p: {
   targets: ComputedTargets;
   cardioMinThisWeek: number;

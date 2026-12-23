@@ -753,11 +753,19 @@ export function resolveUpcomingPlanSlots(opts: {
   days: PlanDayLike[];
   overrides: OverrideLike[];
   routines: readonly { id: number; name: string }[];
+  /** Lo ya hecho hoy: con el entreno empezado, o la actividad del plan registrada, sobra el aviso. */
+  done?: { date: string; hasSession: boolean; activityTypes: readonly string[] };
 }): UpcomingPlanSlot[] {
   const routineNameById = new Map(opts.routines.map((r) => [r.id, r.name]));
   return opts.dates.map((date) => {
     const resolved = resolveDay(date, opts.plan, opts.days, opts.overrides);
-    if (resolved.source !== "none" && resolved.kind === "rest") {
+    const alreadyDone =
+      opts.done?.date === date &&
+      (opts.done.hasSession ||
+        (resolved.kind === "activity" &&
+          resolved.activityType !== null &&
+          opts.done.activityTypes.includes(resolved.activityType)));
+    if (alreadyDone || (resolved.source !== "none" && resolved.kind === "rest")) {
       return { date, skip: true, planName: null };
     }
     return {

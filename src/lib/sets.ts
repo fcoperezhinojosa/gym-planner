@@ -49,6 +49,20 @@ export function setValuesChanged(before: SetValues[], after: SetValues[]): boole
 }
 
 /**
+ * Fecha de cambio de un ejercicio al reemplazar la rutina entera (API o IA conectada): ahora si cambian
+ * sus pesos o reps, y la que tuviera si no. Todo a 0 kg significa que no se enviaron pesos.
+ */
+export function replacedSetsUpdatedAt(
+  before: { sets: SetValues[]; setsUpdatedAt: Date | null } | undefined,
+  after: SetValues[],
+  now: Date,
+): Date | null {
+  if (!before) return null;
+  const weightsOmitted = before.sets.some((x) => x.weightKg > 0) && after.every((x) => x.weightKg === 0);
+  return !weightsOmitted && setValuesChanged(before.sets, after) ? now : before.setsUpdatedAt;
+}
+
+/**
  * Series con las que empieza un entreno: el número y el tipo de la rutina, con los pesos y reps
  * de la última vez, salvo que la rutina se haya cambiado después de ese entreno.
  */

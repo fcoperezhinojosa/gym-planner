@@ -60,6 +60,8 @@ export type PersistedRestTimer = {
   exerciseName: string;
   setNumber: number;
   totalSets: number;
+  /** Cuándo se guardó. Un «saltar» o «terminado» nativo anterior es de otro descanso. */
+  updatedAtMs?: number;
 };
 
 type PluginListenerHandle = { remove: () => Promise<void> | void };
@@ -292,6 +294,7 @@ export function readRestTimerState(sessionId: number, nowMs = Date.now()): Persi
       exerciseName: typeof p.exerciseName === "string" ? p.exerciseName : "",
       setNumber: typeof p.setNumber === "number" && Number.isFinite(p.setNumber) ? p.setNumber : 0,
       totalSets: typeof p.totalSets === "number" && Number.isFinite(p.totalSets) ? p.totalSets : 0,
+      updatedAtMs: typeof p.updatedAtMs === "number" && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0,
     };
   } catch {
     return null;
@@ -300,7 +303,7 @@ export function readRestTimerState(sessionId: number, nowMs = Date.now()): Persi
 
 export function writeRestTimerState(sessionId: number, state: PersistedRestTimer) {
   try {
-    localStorage.setItem(REST_KEY_PREFIX + sessionId, JSON.stringify(state));
+    localStorage.setItem(REST_KEY_PREFIX + sessionId, JSON.stringify({ ...state, updatedAtMs: Date.now() }));
   } catch {}
 }
 
@@ -319,18 +322,20 @@ export type ReconciledRest =
 /**
  * Reconcilia el estado web con el servicio nativo cuando vuelves a la app desde YouTube/Google
  * (por ejemplo si pulsaste +15 s o Saltar desde la pastilla flotante).
+ * `savedAtMs`: cuándo guardó la web su descanso; una acción nativa anterior no puede borrarlo.
  */
 export function reconcileRestWithNative(
   native: NativeRestState | null,
   sessionId: number,
   nowMs: number,
+  savedAtMs = 0,
 ): ReconciledRest {
   if (!native) return { kind: "keep" };
   if (native.sessionId !== 0 && native.sessionId !== sessionId) {
     return { kind: "keep" };
   }
   if (!native.active) {
-    if (native.lastAction === "skip" || native.lastAction === "finished") {
+    if ((native.lastAction === "skip" || native.lastAction === "finished") && native.lastActionAtMs >= savedAtMs) {
       return { kind: "clear" };
     }
     return { kind: "keep" };
