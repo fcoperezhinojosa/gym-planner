@@ -20,12 +20,16 @@ export function suggestWeight(last: { reps: number; weightKg: number; completed:
   return allDone && top > 0 ? top + step : null;
 }
 
-/** Semanas consecutivas (hasta la actual o la anterior) que cumplen el objetivo. */
-export function weekStreak(weeks: { done: number; planned: number }[]): number {
+/**
+ * Semanas consecutivas (hasta la actual o la anterior) que cumplen el objetivo.
+ * Una semana sin nada pendiente ni hecho por enfermedad o lesión ni suma ni corta la racha.
+ */
+export function weekStreak(weeks: { done: number; planned: number; unwellDays?: number }[]): number {
   // weeks ordenadas de más antigua a más reciente; la última es la semana en curso
   let streak = 0;
   for (let i = weeks.length - 1; i >= 0; i--) {
     const w = weeks[i];
+    if (w.planned === 0 && w.done === 0 && (w.unwellDays ?? 0) > 0) continue;
     const ok = w.planned > 0 ? w.done >= w.planned : w.done > 0;
     if (ok) streak++;
     else if (i === weeks.length - 1) continue; // la semana en curso aún puede completarse

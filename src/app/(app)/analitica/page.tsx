@@ -64,7 +64,7 @@ async function AnalyticsContent() {
   const cur = weeks[weeks.length - 1];
   const past = weeks.slice(0, -1).filter((w) => w.done > 0 || w.planned > 0);
   const avg = (f: (w: (typeof weeks)[number]) => number) => (past.length ? Math.round(past.reduce((a, w) => a + f(w), 0) / past.length) : 0);
-  const streak = weekStreak(weeks.map((w) => ({ done: w.done, planned: w.planned })));
+  const streak = weekStreak(weeks.map((w) => ({ done: w.done, planned: w.planned, unwellDays: w.unwellDays })));
   const adherence = (() => {
     const p = weeks.reduce((a, w) => a + w.plannedToDate, 0);
     const d = weeks.reduce((a, w) => a + Math.min(w.done, w.plannedToDate), 0);

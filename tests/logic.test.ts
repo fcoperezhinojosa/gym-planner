@@ -220,6 +220,17 @@ describe("kcal y stats", () => {
     expect(weekStreak([{ done: 4, planned: 4 }, { done: 3, planned: 4 }, { done: 4, planned: 4 }, { done: 1, planned: 4 }])).toBe(1);
     expect(weekStreak([{ done: 4, planned: 4 }, { done: 4, planned: 4 }, { done: 4, planned: 4 }])).toBe(3);
   });
+  it("una semana enfermo ni suma ni corta la racha", () => {
+    const ok = { done: 4, planned: 4, unwellDays: 0 };
+    const sick = { done: 0, planned: 0, unwellDays: 7 };
+    expect(weekStreak([ok, sick, ok])).toBe(2);
+    expect(weekStreak([ok, ok, sick])).toBe(2);
+    expect(weekStreak([sick])).toBe(0);
+    // Sin enfermedad, una semana vacía sigue cortando la racha.
+    expect(weekStreak([ok, { done: 0, planned: 0, unwellDays: 0 }, ok])).toBe(1);
+    // Enfermo parte de la semana, pero con entrenos pendientes sin hacer: también corta.
+    expect(weekStreak([ok, { done: 1, planned: 2, unwellDays: 2 }, ok])).toBe(1);
+  });
 });
 
 describe("balance energético", () => {
