@@ -697,10 +697,10 @@ public final class DailyReminderScheduler {
         NotificationManager nm = (NotificationManager) appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return false;
 
-        String title = isTest ? "Cierre del día (prueba)" : "Cierre del día";
+        String title = isTest ? "Cierre del día (prueba)" : "Cierre del día · ¿Cómo ha ido hoy?";
         String body = isTest
-            ? "Así te avisaré cada día para apuntar cuánto has caminado, actividades extra y tus kcal. Tócalo para abrir Cierre del día."
-            : "¿Cuánto has caminado o qué actividades extra has hecho hoy? Añádelas junto a tus kcal.";
+            ? "Así te avisaré cada día para registrar cómo te has sentido, tus actividades y las kcal. Tócalo para abrir Cierre del día."
+            : "Registra cómo te has sentido, tus actividades y las kcal de hoy en 15 segundos.";
 
         PendingIntent openIntent = createOpenRoutePendingIntent(
             appCtx,

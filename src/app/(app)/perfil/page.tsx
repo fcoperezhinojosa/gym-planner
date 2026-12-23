@@ -28,7 +28,7 @@ const LINKS = [
   { href: "/plan", label: "Plan semanal", desc: "Qué toca cada día y rotación A/B", emoji: "🗓️" },
   { href: "/ejercicios", label: "Ejercicios", desc: "Catálogo con imágenes y tu progresión", emoji: "💪" },
   { href: "/actividades", label: "Actividades", desc: "Gimnasio, pádel, caminar, elíptica…", emoji: "🏃" },
-  { href: "/cierre", label: "Cierre del día", desc: "Resumen rápido de actividad y kcal de hoy", emoji: "✅" },
+  { href: "/cierre", label: "Cierre del día", desc: "Cómo ha ido el día, bienestar, actividad y kcal", emoji: "✅" },
 ];
 
 async function getRequestBaseUrl() {

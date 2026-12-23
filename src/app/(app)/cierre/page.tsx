@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
-import { QuickActivityCard, QuickIntakeCard } from "@/components/DailyCheckinForms";
+import { QuickActivityCard, QuickIntakeCard, QuickWellbeingCard } from "@/components/DailyCheckinForms";
 import { DeleteActivityButton } from "@/components/DeleteActivityButton";
 import { DeleteWorkoutButton } from "@/components/DeleteWorkoutButton";
 import { Card, PageHeader, cx } from "@/components/ui";
@@ -11,6 +11,7 @@ import { isoWeekday } from "@/lib/dates";
 import { activityEmoji, activityLabel } from "@/lib/kcal";
 import { MONTHS, WEEKDAYS } from "@/lib/labels";
 import { getToday } from "@/lib/today";
+import { isUnwellStatus, wellbeingPrimaryEmoji, wellbeingStatusMeta } from "@/lib/wellbeing";
 import DailyCheckinLoading from "./loading";
 
 export const metadata: Metadata = { title: "Cierre del día" };
@@ -33,6 +34,8 @@ async function DailyCheckinContent() {
     todayActivities.reduce((acc, a) => acc + a.kcal, 0);
   const totalItems = finishedSessions.length + todayActivities.length;
   const todayIntake = energyDay?.intake ?? null;
+  const todayWellbeing = day?.wellbeingLog ?? null;
+  const isUnwellToday = Boolean(todayWellbeing && isUnwellStatus(todayWellbeing.status));
 
   return (
     <div className="space-y-4">
@@ -46,30 +49,57 @@ async function DailyCheckinContent() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-3 gap-2">
         <div
           className={cx(
-            "rounded-2xl border p-3.5",
+            "rounded-2xl border p-3",
+            todayWellbeing
+              ? isUnwellToday
+                ? "border-warn/40 bg-warn-soft/75"
+                : "border-good/40 bg-good/10"
+              : "border-line bg-card",
+          )}
+        >
+          <span className="block text-xs font-medium text-muted">Bienestar</span>
+          <span className="mt-0.5 block truncate font-display text-base font-bold sm:text-lg">
+            {todayWellbeing
+              ? `${wellbeingPrimaryEmoji(todayWellbeing)} ${wellbeingStatusMeta(todayWellbeing.status).shortLabel}`
+              : "Pendiente"}
+          </span>
+        </div>
+        <div
+          className={cx(
+            "rounded-2xl border p-3",
             todayIntake !== null ? "border-good/40 bg-good/10" : "border-line bg-card",
           )}
         >
-          <span className="block text-xs font-medium text-muted">Kcal comidas</span>
-          <span className="mt-0.5 block font-display text-xl font-bold tabular">
-            {todayIntake !== null ? `${todayIntake.toLocaleString("es-ES")} kcal` : "Pendiente"}
+          <span className="block text-xs font-medium text-muted">Kcal</span>
+          <span className="mt-0.5 block truncate font-display text-base font-bold tabular sm:text-lg">
+            {todayIntake !== null ? `${todayIntake.toLocaleString("es-ES")}` : "Pendiente"}
           </span>
         </div>
         <div
           className={cx(
-            "rounded-2xl border p-3.5",
-            totalItems > 0 ? "border-good/40 bg-good/10" : "border-line bg-card",
+            "rounded-2xl border p-3",
+            totalItems > 0
+              ? "border-good/40 bg-good/10"
+              : isUnwellToday
+                ? "border-warn/35 bg-warn-soft/50"
+                : "border-line bg-card",
           )}
         >
-          <span className="block text-xs font-medium text-muted">Actividad hoy</span>
-          <span className="mt-0.5 block font-display text-xl font-bold tabular">
-            {totalItems > 0 ? `${totalBurned.toLocaleString("es-ES")} kcal` : "Sin registrar"}
+          <span className="block text-xs font-medium text-muted">Actividad</span>
+          <span className="mt-0.5 block truncate font-display text-base font-bold tabular sm:text-lg">
+            {totalItems > 0
+              ? `${totalBurned.toLocaleString("es-ES")} kcal`
+              : isUnwellToday
+                ? "Recuperación"
+                : "Pendiente"}
           </span>
         </div>
       </div>
+
+      <QuickWellbeingCard today={today} initial={todayWellbeing} />
 
       <QuickIntakeCard today={today} currentKcal={todayIntake} defaultIntake={user.dailyIntakeKcal} />
 

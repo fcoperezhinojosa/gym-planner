@@ -11,6 +11,7 @@ import { DeleteActivityButton } from "@/components/DeleteActivityButton";
 import { DeleteWorkoutButton } from "@/components/DeleteWorkoutButton";
 import type { RoutineOption } from "@/components/SlotEditor";
 import { toast } from "@/components/Toast";
+import { WellbeingSheet } from "@/components/WellbeingSheet";
 import { Button, Card, PageHeader, Pill, cx } from "@/components/ui";
 import type { CalendarDay } from "@/lib/data";
 import { addMonths, isoWeekday, startOfMonth } from "@/lib/dates";
@@ -18,7 +19,14 @@ import { activityEmoji, activityLabel } from "@/lib/kcal";
 import { MONTHS, WEEKDAYS, WEEKDAYS_SHORT } from "@/lib/labels";
 import { isRedirectError, withBackParams } from "@/lib/navigation";
 import { weekLetter } from "@/lib/schedule";
-import { calendarCellEmojis, dayDone, doneDayEmojis, doneDayTitle } from "@/lib/week";
+import { calendarCellEmojis, dayDone, dayUnwell, doneDayEmojis, doneDayTitle } from "@/lib/week";
+import {
+  isUnwellStatus,
+  wellbeingPrimaryEmoji,
+  wellbeingSeverityMeta,
+  wellbeingStatusMeta,
+  wellbeingTagMeta,
+} from "@/lib/wellbeing";
 
 type NavKey = "prev" | "today" | "next";
 
@@ -83,13 +91,15 @@ export function CalendarView({
   initialMoveSource?: CalendarDay | null;
   days: CalendarDay[];
   routineOptions: RoutineOption[];
-  summary: { done: number; minutes: number; kcal: number };
+  summary: { done: number; unwellDays?: number; minutes: number; kcal: number };
   bodyWeightKg: number;
   heightCm?: number | null;
 }) {
   const [selected, setSelected] = useState(initialSelected);
+  const [calendarLayer, setCalendarLayer] = useState<"workout" | "wellbeing">("workout");
   // El formulario de actividad se abre para un día concreto: al cambiar de día se cierra solo.
   const [activityFormDate, setActivityFormDate] = useState<string | null>(null);
+  const [wellbeingSheetDate, setWellbeingSheetDate] = useState<string | null>(null);
   const [movingSourceState, setMovingSource] = useState<CalendarDay | null>(initialMoveSource);
   const [pendingSwapTargetDate, setPendingSwapTargetDate] = useState<string | null>(null);
   const [pendingNav, setPendingNav] = useState<Record<NavKey, boolean>>({ prev: false, today: false, next: false });
@@ -136,13 +146,31 @@ export function CalendarView({
   const [y, m] = month.split("-").map(Number);
   const sel = days.find((d) => d.date === selected) ?? days.find((d) => d.date === month) ?? days[0] ?? null;
   const selDone = sel !== null && dayDone(sel);
-  const selCanMove = sel !== null && sel.date >= today && !selDone;
-  const selEmoji = sel ? (selDone ? doneDayEmojis(sel).join("") : dayEmoji(sel.planned)) : "";
-  const selTitle = sel ? (selDone ? doneDayTitle(sel) : dayTitle(sel.planned)) : "";
+  const selUnwell = sel !== null && dayUnwell(sel);
+  const selCancelledByIllness = sel !== null && !selDone && selUnwell && sel.wellbeingLog != null;
+  const selCanMove = sel !== null && sel.date >= today && !selDone && !selUnwell;
+  const selEmoji = sel
+    ? selDone
+      ? doneDayEmojis(sel).join("")
+      : selCancelledByIllness && sel.wellbeingLog
+        ? wellbeingPrimaryEmoji(sel.wellbeingLog)
+        : dayEmoji(sel.planned)
+    : "";
+  const selTitle = sel
+    ? selDone
+      ? doneDayTitle(sel)
+      : selCancelledByIllness && sel.wellbeingLog
+        ? wellbeingStatusMeta(sel.wellbeingLog.status).label
+        : dayTitle(sel.planned)
+    : "";
   const selPlannedTitle = sel ? dayTitle(sel.planned) : "";
   const showPlannedHint = sel !== null && selDone && sel.planned.kind !== "rest" && selPlannedTitle !== selTitle;
   const isCurrentMonth = month === startOfMonth(today);
   const showActivityForm = sel !== null && !movingSource && activityFormDate === sel.date;
+  const wellbeingSheetDay = wellbeingSheetDate
+    ? (days.find((d) => d.date === wellbeingSheetDate) ?? null)
+    : null;
+  const isWellbeingLayer = !movingSource && calendarLayer === "wellbeing";
 
   function selectDay(date: string, moveDate: string | null = movingSource?.date ?? null) {
     setSelected(date);
@@ -151,6 +179,7 @@ export function CalendarView({
 
   function startMoveMode(source: CalendarDay) {
     setActivityFormDate(null);
+    setWellbeingSheetDate(null);
     setPendingSwapTargetDate(null);
     setMovingSource(source);
     syncUrl(source.date, source.date);
@@ -223,7 +252,7 @@ export function CalendarView({
       cancelMoveMode();
       return;
     }
-    if (d.date < today || dayDone(d)) return;
+    if (d.date < today || dayDone(d) || dayUnwell(d)) return;
 
     if (movingSource.planned.kind === "rest" && d.planned.kind === "rest") {
       toast("Ambos días son de descanso", "neutral");
@@ -251,7 +280,7 @@ export function CalendarView({
     <div className="space-y-4">
       <PageHeader
         title={`${MONTHS[m - 1]} ${y}`}
-        subtitle={`${summary.done} días entrenados · ${summary.minutes} min · ${summary.kcal.toLocaleString("es-ES")} kcal`}
+        subtitle={`${summary.done} días entrenados${summary.unwellDays ? ` · ${summary.unwellDays} enfermo` : ""} · ${summary.minutes} min · ${summary.kcal.toLocaleString("es-ES")} kcal`}
         action={
           <div className="flex items-center gap-1">
             {(monthPending || swapping) && (
@@ -336,6 +365,37 @@ export function CalendarView({
           monthPending && "animate-pulse",
         )}
       >
+        {!movingSource && (
+          <div className="mb-2 flex items-center justify-between gap-2 px-1 pt-0.5">
+            <span className="text-xs font-medium text-muted">
+              {isWellbeingLayer ? "Mapa de bienestar del mes" : "Entrenos y actividades"}
+            </span>
+            <div className="inline-flex rounded-full border border-line bg-surface p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                aria-pressed={!isWellbeingLayer}
+                onClick={() => setCalendarLayer("workout")}
+                className={cx(
+                  "cursor-pointer rounded-full px-2.5 py-0.5 transition-colors",
+                  !isWellbeingLayer ? "bg-accent text-accent-fg" : "text-muted hover:text-fg",
+                )}
+              >
+                Entreno
+              </button>
+              <button
+                type="button"
+                aria-pressed={isWellbeingLayer}
+                onClick={() => setCalendarLayer("wellbeing")}
+                className={cx(
+                  "cursor-pointer rounded-full px-2.5 py-0.5 transition-colors",
+                  isWellbeingLayer ? "bg-accent text-accent-fg" : "text-muted hover:text-fg",
+                )}
+              >
+                Bienestar
+              </button>
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-7 pb-1 text-center text-[11px] font-medium text-muted">
           {WEEKDAYS_SHORT.map((w) => (
             <span key={w}>{w}</span>
@@ -345,11 +405,14 @@ export function CalendarView({
           {days.map((d) => {
             const out = !d.date.startsWith(month.slice(0, 7));
             const done = dayDone(d);
-            const missed = !done && d.date < today && d.planned.kind !== "rest";
+            const isUnwell = dayUnwell(d);
+            const wb = d.wellbeingLog ?? null;
+            const wbMeta = wb ? wellbeingStatusMeta(wb.status) : null;
+            const missed = !done && !isUnwell && d.date < today && d.planned.kind !== "rest";
             const isSelected = !movingSource && sel?.date === d.date;
             const isOrigin = movingSource !== null && d.date === movingSource.date;
             const isPendingTarget = pendingSwapTarget !== null && d.date === pendingSwapTarget.date;
-            const canReceiveSwap = d.date >= today && !done;
+            const canReceiveSwap = d.date >= today && !done && !isUnwell;
             const isFreeCandidate =
               movingSource !== null &&
               !isOrigin &&
@@ -358,7 +421,22 @@ export function CalendarView({
               d.planned.kind === "rest" &&
               movingSource.planned.kind !== "rest";
             const isDisabledInMove = movingSource !== null && !isOrigin && !canReceiveSwap;
-            const emojis = calendarCellEmojis(d, today);
+            const emojis = isWellbeingLayer
+              ? wb
+                ? [wellbeingPrimaryEmoji(wb)]
+                : []
+              : calendarCellEmojis(d, today);
+
+            const wellbeingTint =
+              isWellbeingLayer && wbMeta
+                ? wbMeta.isUnwell
+                  ? "bg-warn-soft/85"
+                  : wbMeta.tone === "warn"
+                    ? "bg-warn-soft/45"
+                    : wbMeta.isPositive
+                      ? "bg-mint/75"
+                      : "bg-card-2"
+                : "";
 
             return (
               <button
@@ -374,7 +452,9 @@ export function CalendarView({
                       : canReceiveSwap
                         ? `Mover a ${d.date}: ${dayTitle(d.planned)}`
                         : `${d.date}: no disponible`
-                    : `${d.date}: ${done ? doneDayTitle(d) : dayTitle(d.planned)}`
+                    : isWellbeingLayer
+                      ? `${d.date}: ${wb && wbMeta ? `${wbMeta.label}${wb.energy ? ` (${wb.energy}/5)` : ""}` : "sin registro de bienestar"}`
+                      : `${d.date}: ${done ? doneDayTitle(d) : isUnwell && wb ? `${wellbeingStatusMeta(wb.status).label} (indisposición)` : dayTitle(d.planned)}`
                 }
                 className={cx(
                   "relative flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg text-sm transition-colors",
@@ -389,8 +469,8 @@ export function CalendarView({
                       : isFreeCandidate
                         ? "bg-mint ring-1 ring-good/60 hover:brightness-95"
                         : isSelected
-                          ? "bg-accent-soft ring-2 ring-accent"
-                          : "hover:bg-card-2",
+                          ? cx(wellbeingTint || "bg-accent-soft", "ring-2 ring-accent")
+                          : cx(wellbeingTint, "hover:brightness-95 dark:hover:brightness-110", !wellbeingTint && "hover:bg-card-2"),
                 )}
               >
                 <span
@@ -403,31 +483,60 @@ export function CalendarView({
                   {Number(d.date.slice(8))}
                 </span>
                 <CellEmojis emojis={emojis} />
-                <span
-                  className="absolute bottom-1 h-1 w-4 rounded-full"
-                  style={{
-                    background: done ? "var(--good)" : missed ? "var(--danger)" : d.planned.kind !== "rest" ? slotColor(d.planned) : "transparent",
-                    opacity: done || missed ? 1 : 0.5,
-                  }}
-                />
+                {!isWellbeingLayer && (
+                  <span
+                    className="absolute bottom-1 h-1 w-4 rounded-full"
+                    style={{
+                      background: done
+                        ? "var(--good)"
+                        : isUnwell
+                          ? "var(--warn)"
+                          : missed
+                            ? "var(--danger)"
+                            : d.planned.kind !== "rest"
+                              ? slotColor(d.planned)
+                              : "transparent",
+                      opacity: done || isUnwell || missed ? 1 : 0.5,
+                    }}
+                  />
+                )}
               </button>
             );
           })}
         </div>
         <div className="flex flex-wrap gap-3 px-2 pt-2 text-[11px] text-muted">
-          <span className="flex items-center gap-1">
-            <span className="h-1 w-4 rounded-full bg-good" /> Hecho
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-1 w-4 rounded-full bg-danger" /> No hecho
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-1 w-4 rounded-full bg-accent opacity-50" /> Planificado
-          </span>
-          {movingSource && movingSource.planned.kind !== "rest" && (
-            <span className="flex items-center gap-1 font-semibold text-mint-ink">
-              <span className="h-2 w-2 rounded-full bg-good" /> Libre
-            </span>
+          {isWellbeingLayer ? (
+            <>
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-mint ring-1 ring-good/40" /> Genial / Bien
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-card-2 ring-1 ring-line" /> Normal
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-warn-soft ring-1 ring-warn/50" /> Cansado / Enfermo
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="flex items-center gap-1">
+                <span className="h-1 w-4 rounded-full bg-good" /> Hecho
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-1 w-4 rounded-full bg-danger" /> No hecho
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-1 w-4 rounded-full bg-warn" /> Enfermo / lesión
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-1 w-4 rounded-full bg-accent opacity-50" /> Planificado
+              </span>
+              {movingSource && movingSource.planned.kind !== "rest" && (
+                <span className="flex items-center gap-1 font-semibold text-mint-ink">
+                  <span className="h-2 w-2 rounded-full bg-good" /> Libre
+                </span>
+              )}
+            </>
           )}
         </div>
       </Card>
@@ -494,11 +603,82 @@ export function CalendarView({
                   {sel.planned.weekIndex !== null && sel.planned.source !== "none" && <> · Semana {weekLetter(sel.planned.weekIndex)}</>}
                 </p>
                 <h2 className="text-lg font-bold">{selTitle}</h2>
+                {selCancelledByIllness && sel.cancelledPlannedTitle && (
+                  <p className="text-xs text-muted">
+                    Actividad planificada cancelada:{" "}
+                    <span className="line-through">{sel.cancelledPlannedTitle}</span>
+                  </p>
+                )}
                 {showPlannedHint && <p className="text-xs text-muted">Planificado: {selPlannedTitle}</p>}
                 {sel.planned.label && <p className="text-sm text-muted">{sel.planned.label}</p>}
                 {sel.planned.source === "override" && <Pill className="mt-1">Cambiado solo este día</Pill>}
               </div>
             </div>
+            {sel.wellbeingLog && (
+              <div
+                className={cx(
+                  "space-y-2 rounded-xl border px-3 py-2.5 text-sm",
+                  isUnwellStatus(sel.wellbeingLog.status)
+                    ? "border-warn/40 bg-warn-soft/75"
+                    : wellbeingStatusMeta(sel.wellbeingLog.status).isPositive
+                      ? "border-good/30 bg-mint/55"
+                      : "border-line bg-surface",
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span aria-hidden="true">{wellbeingPrimaryEmoji(sel.wellbeingLog)}</span>
+                      <span className="font-semibold">
+                        {wellbeingStatusMeta(sel.wellbeingLog.status).label}
+                      </span>
+                      {sel.wellbeingLog.energy !== null && (
+                        <span className="text-xs font-medium text-muted tabular">
+                          · Energía {sel.wellbeingLog.energy}/5
+                        </span>
+                      )}
+                      {isUnwellStatus(sel.wellbeingLog.status) && sel.wellbeingLog.severity && (
+                        <Pill>{wellbeingSeverityMeta(sel.wellbeingLog.severity).label}</Pill>
+                      )}
+                    </div>
+                    {sel.wellbeingLog.notes && (
+                      <p className="text-xs text-muted">{sel.wellbeingLog.notes}</p>
+                    )}
+                    {isUnwellStatus(sel.wellbeingLog.status) && (
+                      <p className="text-[11px] text-muted">No penaliza tu cumplimiento.</p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setActivityFormDate(null);
+                      setWellbeingSheetDate(sel.date);
+                    }}
+                  >
+                    Editar
+                  </Button>
+                </div>
+                {sel.wellbeingLog.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {sel.wellbeingLog.tags.map((t) => {
+                      const meta = wellbeingTagMeta(t);
+                      if (!meta) return null;
+                      return (
+                        <span
+                          key={t}
+                          className="inline-flex items-center gap-1 rounded-full bg-card/85 px-2 py-0.5 text-xs font-medium text-fg ring-1 ring-line"
+                        >
+                          <span aria-hidden="true">{meta.emoji}</span>
+                          <span>{meta.shortLabel}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
             {sel.sessions.map((s) => (
               <div key={s.id} className="flex items-center gap-1 rounded-xl bg-card-2 pr-1.5 text-sm">
                 <Link
@@ -526,7 +706,7 @@ export function CalendarView({
               </p>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                {sel.date <= today && (
+                {sel.date <= today && !selCancelledByIllness && (
                   <Button
                     type="button"
                     size="sm"
@@ -564,20 +744,37 @@ export function CalendarView({
                 {sel.date <= today && (
                   <button
                     type="button"
-                    onClick={() => setActivityFormDate(showActivityForm ? null : sel.date)}
+                    onClick={() => {
+                      setWellbeingSheetDate(null);
+                      setActivityFormDate(showActivityForm ? null : sel.date);
+                    }}
                     className="cursor-pointer rounded-lg px-2 py-1 text-sm font-semibold text-accent-text hover:bg-accent-soft"
                   >
                     {showActivityForm ? "Cancelar" : "+ Actividad"}
                   </button>
                 )}
-                <DayOverride
-                  key={sel.date}
-                  date={sel.date}
-                  current={sel.planned}
-                  isOverride={sel.planned.source === "override"}
-                  routines={routineOptions}
-                  showAddActivity={sel.date > today}
-                />
+                {sel.date <= today && !sel.wellbeingLog && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivityFormDate(null);
+                      setWellbeingSheetDate(sel.date);
+                    }}
+                    className="cursor-pointer rounded-lg px-2 py-1 text-sm font-semibold text-muted hover:bg-card-2 hover:text-fg"
+                  >
+                    ✨ Bienestar / Enfermo
+                  </button>
+                )}
+                {!selCancelledByIllness && (
+                  <DayOverride
+                    key={sel.date}
+                    date={sel.date}
+                    current={sel.planned}
+                    isOverride={sel.planned.source === "override"}
+                    routines={routineOptions}
+                    showAddActivity={sel.date > today}
+                  />
+                )}
               </div>
             )}
             {showActivityForm && (
@@ -590,6 +787,20 @@ export function CalendarView({
           </Card>
         )
       )}
+
+      <WellbeingSheet
+        open={wellbeingSheetDate !== null}
+        date={wellbeingSheetDate ?? today}
+        initial={wellbeingSheetDay?.wellbeingLog ?? null}
+        title={
+          wellbeingSheetDay
+            ? wellbeingSheetDay.wellbeingLog
+              ? `Bienestar · ${formatDayShort(wellbeingSheetDay.date)}`
+              : `¿Cómo fue el ${formatDayShort(wellbeingSheetDay.date)}?`
+            : "Bienestar"
+        }
+        onClose={() => setWellbeingSheetDate(null)}
+      />
     </div>
   );
 }

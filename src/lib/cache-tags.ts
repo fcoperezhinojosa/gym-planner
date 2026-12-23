@@ -18,4 +18,5 @@ export const cacheTags = {
   meals: (userId: number) => `meals:${userId}`,
   coach: (userId: number) => `coach:${userId}`,
   onboarding: (userId: number) => `onboarding:${userId}`,
+  wellbeing: (userId: number) => `wellbeing:${userId}`,
 } as const;

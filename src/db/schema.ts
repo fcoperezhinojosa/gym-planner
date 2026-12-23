@@ -464,3 +464,27 @@ export const productEvents = pgTable(
     index("product_events_created_idx").on(t.createdAt),
   ],
 );
+
+/* ───────────── Bienestar diario y salud ───────────── */
+
+/** Registro diario de bienestar, energía, hábitos y enfermedad (una fila por usuario y fecha). */
+export const wellbeingLogs = pgTable(
+  "wellbeing_logs",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    /** great | good | okay | low_energy | sick | injured */
+    status: text("status").notNull().default("good"),
+    /** 1..5 (opcional) */
+    energy: integer("energy"),
+    /** Etiquetas positivas (hábitos) y negativas (síntomas/factores). */
+    tags: text("tags").array().notNull().default([]),
+    /** mild | moderate | severe (solo relevante cuando status es sick | injured) */
+    severity: text("severity"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("wellbeing_logs_user_date_idx").on(t.userId, t.date)],
+);

@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { getCalendar, listRoutineOptions } from "@/lib/data";
 import { addDays, daysInMonth, isValidISODate, isoWeekday, startOfMonth } from "@/lib/dates";
 import { getToday } from "@/lib/today";
-import { dayDone, summarizeDays } from "@/lib/week";
+import { dayDone, dayUnwell, summarizeDays } from "@/lib/week";
 import CalendarLoading from "./loading";
 
 export const metadata: Metadata = { title: "Calendario" };
@@ -36,7 +36,7 @@ async function CalendarContent({ searchParams }: Pick<PageProps<"/calendario">, 
     const [fetched] = await getCalendar(user.id, moveParam, 1);
     initialMoveSource = fetched ?? null;
   }
-  if (initialMoveSource && dayDone(initialMoveSource)) {
+  if (initialMoveSource && (dayDone(initialMoveSource) || dayUnwell(initialMoveSource))) {
     initialMoveSource = null;
   }
 

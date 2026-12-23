@@ -19,6 +19,13 @@ import {
   type Intensity,
 } from "@/lib/kcal";
 import { isSex } from "@/lib/energy";
+import {
+  isUnwellStatus,
+  isWellbeingSeverity,
+  isWellbeingStatus,
+  normalizeWellbeingEnergy,
+  normalizeWellbeingTags,
+} from "@/lib/wellbeing";
 import { normalizeSlot, planSwapOverrides, type DayKind } from "@/lib/schedule";
 import { generateToken } from "@/lib/api-tokens";
 import { cacheTags } from "@/lib/cache-tags";
@@ -453,7 +460,7 @@ export async function swapCalendarDays(
 
   const db = await getDb();
   const dates = [fromDate, toDate];
-  const [[plan], existingOverrides, finishedSessions, existingActivities] = await Promise.all([
+  const [[plan], existingOverrides, finishedSessions, existingActivities, wellbeingRows] = await Promise.all([
     db
       .select()
       .from(s.plans)
@@ -480,10 +487,17 @@ export async function swapCalendarDays(
       .from(s.activities)
       .where(and(eq(s.activities.userId, user.id), inArray(s.activities.date, dates)))
       .limit(1),
+    db
+      .select({ date: s.wellbeingLogs.date, status: s.wellbeingLogs.status })
+      .from(s.wellbeingLogs)
+      .where(and(eq(s.wellbeingLogs.userId, user.id), inArray(s.wellbeingLogs.date, dates))),
   ]);
 
   if (finishedSessions.length > 0 || existingActivities.length > 0) {
     return { ok: false, error: "No se puede mover un día que ya tiene entreno o actividad registrada" };
+  }
+  if (wellbeingRows.some((w) => isWellbeingStatus(w.status) && isUnwellStatus(w.status))) {
+    return { ok: false, error: "No se puede mover un día marcado como enfermo o lesionado" };
   }
 
   const planDays = plan
@@ -1579,4 +1593,73 @@ export async function skipOnboarding(atStep = 1, startedAtIso?: string | null): 
   });
   updateTag(cacheTags.onboarding(user.id));
   redirect("/");
+}
+
+/* ───────────── Bienestar diario y salud ───────────── */
+
+export async function upsertWellbeingLog(input: {
+  date: string;
+  status: string;
+  energy?: number | null;
+  tags?: string[];
+  severity?: string | null;
+  notes?: string | null;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isValidISODate(input.date)) return { ok: false, error: "Fecha no válida" };
+  const today = todayISO(new Date(), user.reminderTimeZone);
+  if (input.date > today) return { ok: false, error: "No puedes registrar bienestar en una fecha futura" };
+  if (!isWellbeingStatus(input.status)) return { ok: false, error: "Estado del día no válido" };
+  const unwell = isUnwellStatus(input.status);
+  const severity = unwell
+    ? isWellbeingSeverity(input.severity)
+      ? input.severity
+      : "moderate"
+    : null;
+  const energy = normalizeWellbeingEnergy(input.energy ?? null);
+  const tags = normalizeWellbeingTags(input.tags ?? []);
+  const notes = stripNul(input.notes ?? "").trim().slice(0, 500) || null;
+  const db = await getDb();
+  await db
+    .insert(s.wellbeingLogs)
+    .values({
+      userId: user.id,
+      date: input.date,
+      status: input.status,
+      energy,
+      tags,
+      severity,
+      notes,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [s.wellbeingLogs.userId, s.wellbeingLogs.date],
+      set: {
+        status: input.status,
+        energy,
+        tags,
+        severity,
+        notes,
+        updatedAt: new Date(),
+      },
+    });
+  updateTag(cacheTags.wellbeing(user.id));
+  updateTag(cacheTags.calendar(user.id));
+  updateTag(cacheTags.analytics(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteWellbeingLog(date: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isValidISODate(date)) return { ok: false, error: "Fecha no válida" };
+  const db = await getDb();
+  await db
+    .delete(s.wellbeingLogs)
+    .where(and(eq(s.wellbeingLogs.userId, user.id), eq(s.wellbeingLogs.date, date)));
+  updateTag(cacheTags.wellbeing(user.id));
+  updateTag(cacheTags.calendar(user.id));
+  updateTag(cacheTags.analytics(user.id));
+  refresh();
+  return { ok: true };
 }

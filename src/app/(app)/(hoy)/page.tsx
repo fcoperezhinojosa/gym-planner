@@ -10,6 +10,7 @@ import { DeleteActivityButton } from "@/components/DeleteActivityButton";
 import { DeleteWorkoutButton } from "@/components/DeleteWorkoutButton";
 import { StartWorkoutButton } from "@/components/StartWorkoutButton";
 import { TodayPlanPanel, TodayPlanProvider, TodayPlanTrigger } from "@/components/TodayPlanOverride";
+import { TodayWellbeingCard } from "@/components/TodayWellbeingCard";
 import { Card, LinkButton, cx } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { listStoredCoachInsights } from "@/lib/coach-snapshot";
@@ -22,7 +23,8 @@ import { summarizeDailyMeals } from "@/lib/meals";
 import { withBackParams } from "@/lib/navigation";
 import { weekLetter } from "@/lib/schedule";
 import { getToday } from "@/lib/today";
-import { dayDone, summarizeDays } from "@/lib/week";
+import { dayDone, dayUnwell, summarizeDays } from "@/lib/week";
+import { WELLBEING_TAGS, wellbeingPrimaryEmoji, wellbeingPrimarySymptom, wellbeingStatusMeta } from "@/lib/wellbeing";
 
 // Reparto de kcal por actividad (la primera es la más oscura).
 const SEGMENT_COLORS = ["var(--navy)", "var(--accent)", "var(--periwinkle)", "#2a78d6", "#1f7a4c"];
@@ -170,6 +172,20 @@ async function TodayContent() {
 
   const finishedSessions = day.sessions.filter((s) => s.finished);
   const done = dayDone(day);
+  const isUnwellToday = dayUnwell(day);
+  const unwellCancelledToday = !done && isUnwellToday && day.wellbeingLog != null;
+  const unwellTodayEmoji = unwellCancelledToday && day.wellbeingLog ? wellbeingPrimaryEmoji(day.wellbeingLog) : null;
+  const unwellTodayTitle =
+    unwellCancelledToday && day.wellbeingLog
+      ? wellbeingStatusMeta(day.wellbeingLog.status).label
+      : null;
+  const unwellTodaySymptom =
+    unwellCancelledToday && day.wellbeingLog
+      ? (() => {
+          const sym = wellbeingPrimarySymptom(day.wellbeingLog);
+          return sym !== "other_unwell" ? WELLBEING_TAGS[sym].label : null;
+        })()
+      : null;
   const items = [
     ...finishedSessions.map((s) => ({ key: `s-${s.id}`, kind: "session" as const, id: s.id, name: s.name, min: s.durationMin ?? 0, kcal: s.kcal ?? 0 })),
     ...day.activities.map((a) => ({ key: `a-${a.id}`, kind: "activity" as const, id: a.id, name: activityLabel(a.type), min: a.durationMin, kcal: a.kcal })),
@@ -275,6 +291,36 @@ async function TodayContent() {
             </form>
           )}
         </>
+      ) : unwellCancelledToday ? (
+        <>
+          <DayRing
+            segments={[{ color: "var(--warn)", opacity: 0.9 }]}
+            sizeClass="h-[244px] w-[244px] md:h-[300px] md:w-[300px]"
+            label={`Hoy: ${unwellTodayTitle ?? "Enfermo"}${day.cancelledPlannedTitle ? ` · ${day.cancelledPlannedTitle} cancelado` : ""}`}
+          >
+            <span className="text-[11px] font-semibold tracking-[0.16em] text-amber-200 md:text-xs">
+              RECUPERACIÓN
+            </span>
+            <span className="text-4xl leading-none md:text-5xl" aria-hidden="true">
+              {unwellTodayEmoji}
+            </span>
+            <span className="font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-white md:text-3xl">
+              {unwellTodayTitle}
+            </span>
+            {unwellTodaySymptom && (
+              <span className="text-xs text-[#c5ceea] md:text-sm">{unwellTodaySymptom}</span>
+            )}
+            {day.cancelledPlannedTitle && (
+              <span className="text-xs text-amber-100/80 md:text-sm">
+                Cancelado: <span className="line-through">{day.cancelledPlannedTitle}</span>
+              </span>
+            )}
+          </DayRing>
+
+          <div className="flex flex-wrap items-center justify-center [&>button]:h-9 [&>button]:rounded-lg [&>button]:text-sm [&>button]:font-semibold [&>button]:text-muted md:[&>button]:h-11">
+            <AddActivityToggle className="text-muted">{activityForm}</AddActivityToggle>
+          </div>
+        </>
       ) : (
         <TodayPlanProvider date={today} current={day.planned} isOverride={day.planned.source === "override"} routines={routineOptions}>
           <DayRing segments={todoSegments} sizeClass="h-[244px] w-[244px] md:h-[300px] md:w-[300px]" label={`Hoy toca: ${heroTitle}`}>
@@ -318,6 +364,8 @@ async function TodayContent() {
           </div>
         </TodayPlanProvider>
       )}
+
+      <TodayWellbeingCard date={today} log={day.wellbeingLog ?? null} />
 
       {day.planned.source === "none" && day.planned.weekIndex === null && (
         <Card className="rounded-[20px] p-4 text-sm">
@@ -402,12 +450,13 @@ async function TodayContent() {
           <div className="relative flex justify-between">
             {week.map((x, i) => {
               const isDone = dayDone(x);
+              const isUnwell = dayUnwell(x);
               const isToday = x.date === today;
               return (
                 <Link
                   key={x.date}
                   href={`/calendario?d=${x.date}`}
-                  aria-label={`${WEEKDAYS[i]}: ${isDone ? "hecho" : dayTitle(x.planned)}`}
+                  aria-label={`${WEEKDAYS[i]}: ${isDone ? "hecho" : isUnwell ? "enfermo / indisposición" : dayTitle(x.planned)}`}
                   className="flex flex-col items-center gap-1.5"
                 >
                   <span
@@ -415,12 +464,14 @@ async function TodayContent() {
                       "flex h-[34px] w-[34px] items-center justify-center rounded-full",
                       isDone
                         ? "bg-navy text-periwinkle"
-                        : isToday && x.planned.kind !== "rest"
-                          ? "bg-accent text-accent-fg shadow-[0_0_0_4px_var(--accent-soft)]"
-                          : "border-[1.5px] border-line bg-card text-muted/70",
+                        : isUnwell
+                          ? "border-[1.5px] border-warn/60 bg-warn-soft"
+                          : isToday && x.planned.kind !== "rest"
+                            ? "bg-accent text-accent-fg shadow-[0_0_0_4px_var(--accent-soft)]"
+                            : "border-[1.5px] border-line bg-card text-muted/70",
                     )}
                   >
-                    {isDone ? <CheckIcon size={15} /> : x.planned.kind === "rest" ? <MoonIcon size={15} /> : x.planned.kind === "workout" ? <DumbbellIcon size={17} strokeWidth={2.2} /> : <span className="text-sm leading-none" aria-hidden="true">{dayEmoji(x.planned).slice(0, 2)}</span>}
+                    {isDone ? <CheckIcon size={15} /> : isUnwell && x.wellbeingLog ? <span className="text-sm leading-none" aria-hidden="true">{wellbeingPrimaryEmoji(x.wellbeingLog)}</span> : x.planned.kind === "rest" ? <MoonIcon size={15} /> : x.planned.kind === "workout" ? <DumbbellIcon size={17} strokeWidth={2.2} /> : <span className="text-sm leading-none" aria-hidden="true">{dayEmoji(x.planned).slice(0, 2)}</span>}
                   </span>
                   <span className={cx("text-xs", isToday ? "font-bold text-accent-text" : "font-semibold text-muted")}>{WEEKDAYS_SHORT[i]}</span>
                 </Link>
