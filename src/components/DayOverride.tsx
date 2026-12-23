@@ -1,12 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useTransition } from "react";
 import { setOverride } from "@/app/actions";
-import { MAX_EXTRA_ACTIVITIES, type DaySlot } from "@/lib/schedule";
+import { type DaySlot } from "@/lib/schedule";
 import { ActionPanel } from "./ActionPanel";
 import { SlotEditor, type RoutineOption } from "./SlotEditor";
 import { toast } from "./Toast";
-import { Button } from "./ui";
 
 /** Abre el editor con una actividad más ya añadida (en descanso, pasa a ser la principal). */
 export function withExtraActivity(slot: DaySlot): DaySlot {
@@ -70,51 +69,5 @@ export function DayOverridePanel({
         }
       />
     </ActionPanel>
-  );
-}
-
-/** Cambiar lo que toca solo un día concreto (excepción del calendario). */
-export function DayOverride({
-  date,
-  current,
-  isOverride,
-  routines,
-  showAddActivity = false,
-  dayLabel = "este día",
-}: {
-  date: string;
-  current: DaySlot;
-  isOverride: boolean;
-  routines: RoutineOption[];
-  /** Muestra también "+ Añadir actividad" para planificar otra actividad ese día. */
-  showAddActivity?: boolean;
-  /** Cómo se nombra el día en los textos: "hoy", "este día"… */
-  dayLabel?: string;
-}) {
-  const [mode, setMode] = useState<"closed" | "edit" | "add">("closed");
-  const canAdd = showAddActivity && (current.extraActivities?.length ?? 0) < MAX_EXTRA_ACTIVITIES;
-  if (mode === "closed")
-    return (
-      <>
-        {canAdd && (
-          <Button type="button" variant="secondary" size="sm" onClick={() => setMode("add")}>
-            + {current.kind === "rest" ? "Planificar actividad" : "Añadir otra actividad"}
-          </Button>
-        )}
-        <Button type="button" variant="ghost" size="sm" onClick={() => setMode("edit")}>
-          Cambiar plan de {dayLabel}
-        </Button>
-      </>
-    );
-  return (
-    <DayOverridePanel
-      date={date}
-      initial={mode === "add" ? withExtraActivity(current) : current}
-      isOverride={isOverride}
-      routines={routines}
-      title={mode === "add" ? "Planificar otra actividad" : `Cambiar el plan de ${dayLabel}`}
-      hint={`Solo afecta a ${dayLabel}; el resto de la semana no cambia.`}
-      onClose={() => setMode("closed")}
-    />
   );
 }

@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { MONTHS } from "@/lib/labels";
 import {
   WELLBEING_TAGS,
-  summarizeWellbeingPeriod,
   wellbeingSeverityMeta,
-  type WellbeingLogEntry,
+  type WellbeingOverview,
 } from "@/lib/wellbeing";
 import { Card, Pill, cx } from "./ui";
 
@@ -17,46 +16,24 @@ function formatShortDate(iso: string) {
   return `${day} ${MONTHS[monthIdx]?.slice(0, 3).toLowerCase() ?? ""}`;
 }
 
-export function WellbeingSummaryCard({
-  logs,
-  trainedDates,
-  today,
-}: {
-  logs: WellbeingLogEntry[];
-  trainedDates: string[];
-  today: string;
-}) {
+export function WellbeingSummaryCard({ overview, today }: { overview: WellbeingOverview; today: string }) {
+  const { years, currentMonth: monthSummary } = overview;
   const currentYear = Number(today.slice(0, 4));
   const currentMonth = Number(today.slice(5, 7));
-
-  const trainedDateSet = useMemo(() => new Set(trainedDates), [trainedDates]);
-
-  const availableYears = useMemo(() => {
-    const years = new Set<number>([currentYear]);
-    for (const l of logs) {
-      const y = Number(l.date.slice(0, 4));
-      if (Number.isFinite(y)) years.add(y);
-    }
-    return [...years].sort((a, b) => a - b);
-  }, [logs, currentYear]);
 
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [viewMode, setViewMode] = useState<"year" | "month">("year");
   const [chartMetric, setChartMetric] = useState<"unwell" | "energy">("unwell");
 
-  const yearSummary = useMemo(
-    () => summarizeWellbeingPeriod(logs, trainedDateSet, selectedYear),
-    [logs, trainedDateSet, selectedYear],
-  );
-  const monthSummary = useMemo(
-    () => summarizeWellbeingPeriod(logs, trainedDateSet, currentYear, currentMonth),
-    [logs, trainedDateSet, currentYear, currentMonth],
-  );
+  // Las flechas saltan entre años con registros.
+  const foundIdx = years.findIndex((y) => y.year === selectedYear);
+  const yearIdx = foundIdx >= 0 ? foundIdx : years.length - 1;
+  const yearSummary = years[yearIdx];
+  const prevYear = years[yearIdx - 1]?.year;
+  const nextYear = years[yearIdx + 1]?.year;
 
   const activeSummary = viewMode === "month" && selectedYear === currentYear ? monthSummary : yearSummary;
   const maxMonthUnwell = Math.max(1, ...yearSummary.byMonth.map((m) => m.unwellDays));
-  const minYear = availableYears[0];
-  const maxYear = availableYears[availableYears.length - 1];
 
   return (
     <Card className="space-y-4 p-4">
@@ -98,10 +75,10 @@ export function WellbeingSummaryCard({
           <div className="inline-flex items-center gap-0.5 rounded-full border border-line bg-card px-1 py-0.5 text-xs">
             <button
               type="button"
-              disabled={selectedYear <= minYear}
+              disabled={prevYear === undefined}
               aria-label="Año anterior"
               onClick={() => {
-                setSelectedYear((y) => y - 1);
+                if (prevYear !== undefined) setSelectedYear(prevYear);
                 setViewMode("year");
               }}
               className="cursor-pointer rounded-full px-1.5 py-0.5 hover:bg-card-2 disabled:opacity-30"
@@ -111,9 +88,9 @@ export function WellbeingSummaryCard({
             <span className="px-1 font-semibold tabular">{selectedYear}</span>
             <button
               type="button"
-              disabled={selectedYear >= maxYear}
+              disabled={nextYear === undefined}
               aria-label="Año siguiente"
-              onClick={() => setSelectedYear((y) => y + 1)}
+              onClick={() => nextYear !== undefined && setSelectedYear(nextYear)}
               className="cursor-pointer rounded-full px-1.5 py-0.5 hover:bg-card-2 disabled:opacity-30"
             >
               →
@@ -271,7 +248,7 @@ export function WellbeingSummaryCard({
                   </p>
                 ) : (
                   <ul className="space-y-1.5 text-xs">
-                    {activeSummary.helpfulFactors.slice(0, 5).map((f) => (
+                    {activeSummary.helpfulFactors.map((f) => (
                       <li
                         key={f.tag}
                         className="flex items-center justify-between gap-2 rounded-lg bg-card/80 px-2.5 py-1.5"
@@ -300,7 +277,7 @@ export function WellbeingSummaryCard({
                   </p>
                 ) : (
                   <ul className="space-y-1.5 text-xs">
-                    {activeSummary.hinderingFactors.slice(0, 5).map((f) => (
+                    {activeSummary.hinderingFactors.map((f) => (
                       <li
                         key={f.tag}
                         className="flex items-center justify-between gap-2 rounded-lg bg-card/80 px-2.5 py-1.5"
@@ -350,7 +327,7 @@ export function WellbeingSummaryCard({
                   Episodios recientes
                 </h3>
                 <ul className="space-y-1.5 text-sm">
-                  {activeSummary.episodes.slice(0, 6).map((ep) => {
+                  {activeSummary.episodes.map((ep) => {
                     const tagMeta = WELLBEING_TAGS[ep.primaryTag];
                     const sev = wellbeingSeverityMeta(ep.maxSeverity);
                     const rangeLabel =

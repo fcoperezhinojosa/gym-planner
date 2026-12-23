@@ -454,92 +454,95 @@ export function computeFactorInsights(
   return { helpful, hindering };
 }
 
-/**
- * Resume el bienestar y salud de un año completo o un mes concreto (1..12).
- */
-export function summarizeWellbeingPeriod(
-  allLogs: WellbeingLogEntry[],
+/** Registros sin fechas repetidas y sus episodios, ya calculados para resumir varios periodos. */
+interface WellbeingIndex {
+  logs: WellbeingLogEntry[];
+  episodes: UnwellEpisode[];
+}
+
+function indexWellbeingLogs(allLogs: WellbeingLogEntry[]): WellbeingIndex {
+  const logs = [...new Map(allLogs.map((l) => [l.date, l])).values()];
+  // Se agrupa sobre todos los registros para no partir los episodios que cruzan de mes o de año.
+  return { logs, episodes: groupUnwellEpisodes(logs) };
+}
+
+/** Episodios con algún día en el periodo ("2026-" o "2026-12-"); sus días son siempre consecutivos. */
+function episodesTouching(episodes: UnwellEpisode[], prefix: string): UnwellEpisode[] {
+  const n = prefix.length;
+  return episodes.filter((ep) => ep.startDate.slice(0, n) <= prefix && ep.endDate.slice(0, n) >= prefix);
+}
+
+function averageEnergy(logs: WellbeingLogEntry[]): number | null {
+  let sum = 0;
+  let count = 0;
+  for (const { energy } of logs) {
+    if (energy === null) continue;
+    sum += energy;
+    count += 1;
+  }
+  return count > 0 ? Math.round((sum / count) * 10) / 10 : null;
+}
+
+const countUnwell = (logs: WellbeingLogEntry[]) => logs.filter((l) => isUnwellStatus(l.status)).length;
+const countGood = (logs: WellbeingLogEntry[]) => logs.filter((l) => WELLBEING_STATUSES[l.status].isPositive).length;
+
+function summarizeMonths(index: WellbeingIndex, year: number): MonthlyWellbeingBucket[] {
+  const byMonth: WellbeingLogEntry[][] = MONTHS.map(() => []);
+  for (const l of index.logs) {
+    if (l.date.startsWith(`${year}-`)) byMonth[Number(l.date.slice(5, 7)) - 1].push(l);
+  }
+  const yearEpisodes = episodesTouching(index.episodes, `${year}-`);
+  return MONTHS.map((name, idx) => {
+    const logs = byMonth[idx];
+    return {
+      month: idx + 1,
+      label: name,
+      shortLabel: name.slice(0, 3),
+      loggedDays: logs.length,
+      goodDays: countGood(logs),
+      unwellDays: countUnwell(logs),
+      episodes: episodesTouching(yearEpisodes, `${year}-${String(idx + 1).padStart(2, "0")}-`).length,
+      avgEnergy: averageEnergy(logs),
+    };
+  });
+}
+
+function summarizeIllnessTags(
+  periodLogs: WellbeingLogEntry[],
+  episodes: UnwellEpisode[],
+  prefix: string,
+): IllnessTagBreakdown[] {
+  const byTag = new Map<WellbeingTag, { days: number; episodes: number }>();
+  for (const l of periodLogs) {
+    if (!isUnwellStatus(l.status)) continue;
+    const tag = wellbeingPrimarySymptom(l);
+    const acc = byTag.get(tag);
+    if (acc) acc.days += 1;
+    else byTag.set(tag, { days: 1, episodes: 0 });
+  }
+  for (const ep of episodes) {
+    // Un episodio cuenta una vez para cada síntoma principal que tuvo algún día del periodo.
+    const tags = new Set(ep.logs.filter((l) => l.date.startsWith(prefix)).map(wellbeingPrimarySymptom));
+    for (const tag of tags) byTag.get(tag)!.episodes += 1;
+  }
+  return [...byTag.entries()]
+    .map(([tag, acc]) => ({ tag, label: WELLBEING_TAGS[tag].label, emoji: WELLBEING_TAGS[tag].emoji, ...acc }))
+    .sort((a, b) => b.days - a.days || b.episodes - a.episodes);
+}
+
+function summarizeIndexed(
+  index: WellbeingIndex,
   trainedDates: ReadonlySet<string>,
   year: number,
   month?: number,
 ): WellbeingPeriodSummary {
-  const yearPrefix = `${year}-`;
-  const monthPrefix = month ? `${year}-${String(month).padStart(2, "0")}-` : null;
-
-  const uniqueAllByDate = new Map<string, WellbeingLogEntry>();
-  for (const l of allLogs) uniqueAllByDate.set(l.date, l);
-  const uniqueAll = [...uniqueAllByDate.values()];
-
-  const periodLogs = uniqueAll.filter((l) =>
-    monthPrefix ? l.date.startsWith(monthPrefix) : l.date.startsWith(yearPrefix),
-  );
-
-  const episodes = groupUnwellEpisodes(periodLogs);
-  const unwellLogs = periodLogs.filter((l) => isUnwellStatus(l.status));
-  const goodDays = periodLogs.filter((l) => WELLBEING_STATUSES[l.status].isPositive).length;
-  const lowEnergyDays = periodLogs.filter((l) => l.status === "low_energy").length;
-
-  const energyValues = periodLogs.map((l) => l.energy).filter((e): e is number => e !== null);
-  const avgEnergy =
-    energyValues.length > 0
-      ? Math.round((energyValues.reduce((a, x) => a + x, 0) / energyValues.length) * 10) / 10
-      : null;
-
-  const tagDays = new Map<WellbeingTag, number>();
-  const tagEpisodes = new Map<WellbeingTag, number>();
-  for (const l of unwellLogs) {
-    const primary = wellbeingPrimarySymptom(l);
-    tagDays.set(primary, (tagDays.get(primary) ?? 0) + 1);
-  }
-  for (const ep of episodes) {
-    tagEpisodes.set(ep.primaryTag, (tagEpisodes.get(ep.primaryTag) ?? 0) + 1);
-  }
-
-  const byIllnessTag: IllnessTagBreakdown[] = [...tagDays.entries()]
-    .map(([tag, days]) => {
-      const meta = WELLBEING_TAGS[tag];
-      return {
-        tag,
-        label: meta.label,
-        emoji: meta.emoji,
-        days,
-        episodes: tagEpisodes.get(tag) ?? 0,
-      };
-    })
-    .sort((a, b) => b.days - a.days || b.episodes - a.episodes);
-
-  const yearLogs = uniqueAll.filter((l) => l.date.startsWith(yearPrefix));
-  const yearEpisodes = groupUnwellEpisodes(yearLogs);
-  const byMonth: MonthlyWellbeingBucket[] = MONTHS.map((name, idx) => {
-    const m = idx + 1;
-    const prefix = `${year}-${String(m).padStart(2, "0")}-`;
-    const mLogs = yearLogs.filter((l) => l.date.startsWith(prefix));
-    const mEnergies = mLogs.map((l) => l.energy).filter((e): e is number => e !== null);
-    return {
-      month: m,
-      label: name,
-      shortLabel: name.slice(0, 3),
-      loggedDays: mLogs.length,
-      goodDays: mLogs.filter((l) => WELLBEING_STATUSES[l.status].isPositive).length,
-      unwellDays: mLogs.filter((l) => isUnwellStatus(l.status)).length,
-      episodes: yearEpisodes.filter((ep) => ep.startDate.startsWith(prefix)).length,
-      avgEnergy:
-        mEnergies.length > 0
-          ? Math.round((mEnergies.reduce((a, x) => a + x, 0) / mEnergies.length) * 10) / 10
-          : null,
-    };
-  });
-
-  const { helpful: helpfulFactors, hindering: hinderingFactors } = computeFactorInsights(
-    periodLogs,
-    trainedDates,
-  );
-
+  const prefix = month ? `${year}-${String(month).padStart(2, "0")}-` : `${year}-`;
+  const periodLogs = index.logs.filter((l) => l.date.startsWith(prefix));
+  const episodes = episodesTouching(index.episodes, prefix);
+  const { helpful, hindering } = computeFactorInsights(periodLogs, trainedDates);
   const totalLoggedDays = periodLogs.length;
-  const unwellDays = unwellLogs.length;
-  const episodeCount = episodes.length;
-  const longestEpisodeDays = episodes.reduce((max, ep) => Math.max(max, ep.dayCount), 0);
-  const avgEpisodeDays = episodeCount > 0 ? Math.round((unwellDays / episodeCount) * 10) / 10 : 0;
+  const goodDays = countGood(periodLogs);
+  const episodeDays = episodes.reduce((a, ep) => a + ep.dayCount, 0);
 
   return {
     year,
@@ -547,16 +550,78 @@ export function summarizeWellbeingPeriod(
     totalLoggedDays,
     goodDays,
     goodPct: totalLoggedDays > 0 ? Math.round((goodDays / totalLoggedDays) * 100) : null,
-    lowEnergyDays,
-    unwellDays,
-    episodeCount,
-    longestEpisodeDays,
-    avgEpisodeDays,
-    avgEnergy,
-    byIllnessTag,
-    byMonth,
-    helpfulFactors,
-    hinderingFactors,
+    lowEnergyDays: periodLogs.filter((l) => l.status === "low_energy").length,
+    unwellDays: countUnwell(periodLogs),
+    episodeCount: episodes.length,
+    longestEpisodeDays: episodes.reduce((max, ep) => Math.max(max, ep.dayCount), 0),
+    avgEpisodeDays: episodes.length > 0 ? Math.round((episodeDays / episodes.length) * 10) / 10 : 0,
+    avgEnergy: averageEnergy(periodLogs),
+    byIllnessTag: summarizeIllnessTags(periodLogs, episodes, prefix),
+    byMonth: summarizeMonths(index, year),
+    helpfulFactors: helpful,
+    hinderingFactors: hindering,
     episodes,
+  };
+}
+
+/**
+ * Resume el bienestar y salud de un año completo o un mes concreto (1..12).
+ * Los días se cuentan solo dentro del periodo; los episodios que lo tocan se incluyen enteros,
+ * con su duración real, aunque empiecen antes o terminen después.
+ */
+export function summarizeWellbeingPeriod(
+  allLogs: WellbeingLogEntry[],
+  trainedDates: ReadonlySet<string>,
+  year: number,
+  month?: number,
+): WellbeingPeriodSummary {
+  return summarizeIndexed(indexWellbeingLogs(allLogs), trainedDates, year, month);
+}
+
+/** Lo que muestra la tarjeta de Analítica: el resumen sin los registros diarios de cada episodio. */
+export type WellbeingCardSummary = Omit<WellbeingPeriodSummary, "episodes"> & {
+  episodes: Pick<UnwellEpisode, "startDate" | "endDate" | "dayCount" | "primaryTag" | "maxSeverity" | "notes">[];
+};
+
+export interface WellbeingOverview {
+  /** Un resumen por cada año con registros, más el actual, del más antiguo al más reciente. */
+  years: WellbeingCardSummary[];
+  currentMonth: WellbeingCardSummary;
+}
+
+const CARD_FACTORS = 5;
+const CARD_EPISODES = 6;
+
+function toCardSummary(s: WellbeingPeriodSummary): WellbeingCardSummary {
+  return {
+    ...s,
+    helpfulFactors: s.helpfulFactors.slice(0, CARD_FACTORS),
+    hinderingFactors: s.hinderingFactors.slice(0, CARD_FACTORS),
+    episodes: s.episodes
+      .slice(0, CARD_EPISODES)
+      .map(({ startDate, endDate, dayCount, primaryTag, maxSeverity, notes }) => ({
+        startDate,
+        endDate,
+        dayCount,
+        primaryTag,
+        maxSeverity,
+        notes,
+      })),
+  };
+}
+
+/** Se calcula en el servidor para no enviar al navegador todo el historial de registros. */
+export function buildWellbeingOverview(
+  logs: WellbeingLogEntry[],
+  trainedDates: Iterable<string>,
+  today: string,
+): WellbeingOverview {
+  const index = indexWellbeingLogs(logs);
+  const trained = new Set(trainedDates);
+  const currentYear = Number(today.slice(0, 4));
+  const years = [...new Set([currentYear, ...index.logs.map((l) => Number(l.date.slice(0, 4)))])].sort((a, b) => a - b);
+  return {
+    years: years.map((y) => toCardSummary(summarizeIndexed(index, trained, y))),
+    currentMonth: toCardSummary(summarizeIndexed(index, trained, currentYear, Number(today.slice(5, 7)))),
   };
 }
