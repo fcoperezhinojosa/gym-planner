@@ -265,7 +265,12 @@ export function SessionRunner({
     const syncFromNative = async () => {
       const native = await getNativeRestState();
       const nowMs = Date.now();
-      const reconciled = reconcileRestWithNative(native, session.id, nowMs);
+      const reconciled = reconcileRestWithNative(
+        native,
+        session.id,
+        nowMs,
+        readRestTimerState(session.id, nowMs)?.updatedAtMs,
+      );
       if (reconciled.kind === "keep") return;
       setNow(nowMs);
       if (reconciled.kind === "clear") {
@@ -731,6 +736,11 @@ export function SessionRunner({
               setRestExpanded(shouldExpandRest(ex.restSeconds));
               setRestTotal(ex.restSeconds);
               if (isPaused) {
+                // El móvil aún puede tener en pausa el descanso anterior: al reanudar se inicia este.
+                if (nativeRestActiveRef.current) {
+                  nativeRestActiveRef.current = false;
+                  void stopNativeRestTimer();
+                }
                 const pausedMs = ex.restSeconds * 1000;
                 setRestPausedMs(pausedMs);
                 setRestUntil(null);

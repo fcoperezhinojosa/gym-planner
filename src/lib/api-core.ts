@@ -11,6 +11,7 @@ import { EQUIPMENT, MUSCLES, MUSCLE_GROUPS, muscleGroup, muscleLabel, equipmentL
 import { isDbId, own, parseNum } from "./parse";
 import { normalize } from "./text";
 import { normalizeSlot, weekLetter, type DayKind } from "./schedule";
+import { replacedSetsUpdatedAt } from "./sets";
 import { epley1RM } from "./stats";
 import { summarizeDays } from "./week";
 
@@ -133,11 +134,46 @@ async function parseExercises(userId: number, raw: unknown): Promise<ExerciseIn[
   return items;
 }
 
-async function writeExercises(db: Awaited<ReturnType<typeof getDb>>, routineId: number, items: ExerciseIn[]) {
+type PreviousExercise = { exerciseId: string; setsUpdatedAt: Date | null; sets: { reps: number; weightKg: number }[] };
+
+async function readPreviousExercises(db: Awaited<ReturnType<typeof getDb>>, routineId: number): Promise<PreviousExercise[]> {
+  const rows = await db
+    .select({
+      id: s.routineExercises.id,
+      exerciseId: s.routineExercises.exerciseId,
+      setsUpdatedAt: s.routineExercises.setsUpdatedAt,
+      reps: s.routineSets.reps,
+      weightKg: s.routineSets.weightKg,
+    })
+    .from(s.routineExercises)
+    .leftJoin(s.routineSets, eq(s.routineSets.routineExerciseId, s.routineExercises.id))
+    .where(eq(s.routineExercises.routineId, routineId))
+    .orderBy(asc(s.routineExercises.position), asc(s.routineExercises.id), asc(s.routineSets.position), asc(s.routineSets.id));
+  const byId = new Map<number, PreviousExercise>();
+  for (const r of rows) {
+    const entry = byId.get(r.id) ?? { exerciseId: r.exerciseId, setsUpdatedAt: r.setsUpdatedAt, sets: [] };
+    if (r.reps !== null && r.weightKg !== null) entry.sets.push({ reps: r.reps, weightKg: r.weightKg });
+    byId.set(r.id, entry);
+  }
+  return [...byId.values()];
+}
+
+async function writeExercises(
+  db: Awaited<ReturnType<typeof getDb>>,
+  routineId: number,
+  items: ExerciseIn[],
+  previous: PreviousExercise[] = [],
+) {
   if (!items.length) return;
+  const now = new Date();
+  const pool = [...previous];
+  const setsUpdatedAt = items.map((it) => {
+    const i = pool.findIndex((p) => p.exerciseId === it.exerciseId);
+    return replacedSetsUpdatedAt(i < 0 ? undefined : pool.splice(i, 1)[0], it.sets, now);
+  });
   const inserted = await db
     .insert(s.routineExercises)
-    .values(items.map((it, i) => ({ routineId, exerciseId: it.exerciseId, position: i, restSeconds: it.restSeconds, notes: it.notes })))
+    .values(items.map((it, i) => ({ routineId, exerciseId: it.exerciseId, position: i, restSeconds: it.restSeconds, notes: it.notes, setsUpdatedAt: setsUpdatedAt[i] })))
     .returning({ id: s.routineExercises.id });
   const setRows = items.flatMap((it, idx) =>
     it.sets.map((x, k) => ({
@@ -184,8 +220,9 @@ export async function updateRoutineApi(userId: number, routineId: number, input:
     await tx.select({ id: s.routines.id }).from(s.routines).where(eq(s.routines.id, routineId)).for("no key update");
     if (Object.keys(patch).length) await tx.update(s.routines).set(patch).where(eq(s.routines.id, routineId));
     if (items) {
+      const previous = await readPreviousExercises(tx, routineId);
       await tx.delete(s.routineExercises).where(eq(s.routineExercises.routineId, routineId));
-      await writeExercises(tx, routineId, items);
+      await writeExercises(tx, routineId, items, previous);
     }
   });
   revalidateTag(cacheTags.routines(userId), { expire: 0 });

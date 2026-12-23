@@ -5,6 +5,7 @@ import { getDb, schema as s } from "@/db";
 import type { CurrentUser } from "./auth";
 import { cacheTags } from "./cache-tags";
 import {
+  averagePastIntake,
   buildDeterministicInsights,
   detectExerciseSignals,
   groupSetsIntoExerciseSessions,
@@ -119,12 +120,13 @@ export async function buildAthleteSnapshot(
   const thisWeek = startOfWeek(today);
   const fourWeeksAgo = addDays(thisWeek, -21);
   const sixWeeksAgo = addDays(today, -41);
-  const sevenDaysAgo = addDays(today, -6);
+  // Hoy y los 7 días completos anteriores, que son los que cuentan para las medias.
+  const sevenDaysAgo = addDays(today, -7);
 
   const [goalRow, weightLogs, calEnergy, sets6w, meals7d, activePlan, routinesSummary] = await Promise.all([
     getUserGoals(user.id),
     listBodyWeightLogs(user.id, 14),
-    getCalendarAndEnergy(user.id, fourWeeksAgo, 28, sevenDaysAgo, 7),
+    getCalendarAndEnergy(user.id, fourWeeksAgo, 28, sevenDaysAgo, 8),
     completedSetsInRange(user.id, sixWeeksAgo, today),
     listMealsInRange(user.id, sevenDaysAgo, today),
     getActivePlan(user.id),
@@ -186,19 +188,11 @@ export async function buildAthleteSnapshot(
 
   // Nutrición últimos 7 días
   const energy7d = calEnergy.energy;
-  const knownIntakeDays = energy7d.filter((d) => d.intake !== null);
-  const avgIntake7d = knownIntakeDays.length
-    ? Math.round(knownIntakeDays.reduce((a, d) => a + (d.intake ?? 0), 0) / knownIntakeDays.length)
-    : null;
-  const avgDailyBalance7d = knownIntakeDays.length
-    ? Math.round(
-        knownIntakeDays.reduce((a, d) => a + ((d.intake ?? 0) - (targets.baseKcal + d.gym + d.other)), 0) /
-          knownIntakeDays.length,
-      )
-    : null;
+  const { avgIntake: avgIntake7d, avgBalance: avgDailyBalance7d } = averagePastIntake(energy7d, today, targets.baseKcal);
 
   const proteinByDate = new Map<string, number>();
   for (const m of meals7d) {
+    if (m.date >= today) continue;
     proteinByDate.set(m.date, (proteinByDate.get(m.date) ?? 0) + m.proteinG);
   }
   const proteinValues = [...proteinByDate.values()];

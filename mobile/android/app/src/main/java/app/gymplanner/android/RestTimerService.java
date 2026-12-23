@@ -270,7 +270,8 @@ public final class RestTimerService extends Service {
         mainHandler.removeCallbacks(finishDismissRunnable);
         cancelExactAlarm();
         if (overlay != null) overlay.hide();
-        if (audioPlayer != null) audioPlayer.stop();
+        // El aviso final sigue sonando: con la app abierta, el servicio se cierra justo al empezar el sonido.
+        // RestAudioPlayer se libera solo al terminar (2,5 s como máximo).
         foregroundStarted = false;
         super.onDestroy();
     }

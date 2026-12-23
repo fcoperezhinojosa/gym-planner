@@ -289,7 +289,7 @@ export async function getUpcomingPlanSlots(
   const dates = range(fromDate, days);
   const toDate = dates[dates.length - 1] ?? fromDate;
   const db = await getDb();
-  const [plan, overrides, routines, wellbeingRows] = await Promise.all([
+  const [plan, overrides, routines, wellbeingRows, sessionsToday, activitiesToday] = await Promise.all([
     getActivePlan(userId),
     getOverrides(userId, fromDate, toDate),
     listRoutineOptions(userId),
@@ -297,6 +297,15 @@ export async function getUpcomingPlanSlots(
       .select({ date: s.wellbeingLogs.date, status: s.wellbeingLogs.status })
       .from(s.wellbeingLogs)
       .where(and(eq(s.wellbeingLogs.userId, userId), gte(s.wellbeingLogs.date, fromDate), lte(s.wellbeingLogs.date, toDate))),
+    db
+      .select({ id: s.workoutSessions.id })
+      .from(s.workoutSessions)
+      .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.date, fromDate)))
+      .limit(1),
+    db
+      .select({ type: s.activities.type })
+      .from(s.activities)
+      .where(and(eq(s.activities.userId, userId), eq(s.activities.date, fromDate))),
   ]);
   const unwellDates = new Set(
     wellbeingRows
@@ -309,6 +318,7 @@ export async function getUpcomingPlanSlots(
     days: plan?.days ?? [],
     overrides,
     routines,
+    done: { date: fromDate, hasSession: sessionsToday.length > 0, activityTypes: activitiesToday.map((a) => a.type) },
   });
   if (unwellDates.size === 0) return slots;
   return slots.map((slot) =>

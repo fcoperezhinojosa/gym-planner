@@ -62,15 +62,11 @@ export async function POST(request: Request) {
     });
 
   const timeZone = isValidTimeZone(obj?.timeZone) ? obj.timeZone : undefined;
-  await db
-    .update(s.users)
-    .set({
-      reminderEnabled: true,
-      ...(timeZone ? { reminderTimeZone: timeZone } : {}),
-    })
-    .where(eq(s.users.id, user.id));
-
-  revalidateTag(cacheTags.userProfile(user.id), { expire: 0 });
+  // Solo se da de alta el dispositivo: qué avisos llegan lo decide el usuario en sus ajustes.
+  if (timeZone) {
+    await db.update(s.users).set({ reminderTimeZone: timeZone }).where(eq(s.users.id, user.id));
+    revalidateTag(cacheTags.userProfile(user.id), { expire: 0 });
+  }
 
   return NextResponse.json({ ok: true });
 }
