@@ -481,7 +481,7 @@ export function MealsTracker({
                   id="man-p"
                   type="number"
                   inputMode="decimal"
-                  step="0.5"
+                  step="any"
                   min={0}
                   value={manualProtein}
                   onChange={(e) => setManualProtein(e.target.value)}
@@ -497,7 +497,7 @@ export function MealsTracker({
                   id="man-c"
                   type="number"
                   inputMode="decimal"
-                  step="0.5"
+                  step="any"
                   min={0}
                   value={manualCarbs}
                   onChange={(e) => setManualCarbs(e.target.value)}
@@ -513,7 +513,7 @@ export function MealsTracker({
                   id="man-f"
                   type="number"
                   inputMode="decimal"
-                  step="0.5"
+                  step="any"
                   min={0}
                   value={manualFat}
                   onChange={(e) => setManualFat(e.target.value)}
@@ -628,7 +628,8 @@ export function MealsTracker({
                       onChange={(e) => {
                         const g = Number(e.target.value);
                         if (!Number.isFinite(g) || g < 0) return;
-                        const nextItems = draft.items.map((row, k) => (k === idx ? updateItemGrams(row, g) : row));
+                        // Siempre desde los valores originales: al teclear se pasa por 0, 1, 15… y se perderían los macros.
+                        const nextItems = draft.items.map((row, k) => (k === idx ? updateItemGrams(draft.baseItems[idx] ?? row, g) : row));
                         setDraft({ ...draft, items: nextItems });
                       }}
                       className="h-8 w-full rounded-lg border border-line bg-card-2 text-center text-xs font-bold tabular"
@@ -640,7 +641,8 @@ export function MealsTracker({
                     aria-label={`Quitar ${it.name}`}
                     onClick={() => {
                       const nextItems = draft.items.filter((_, k) => k !== idx);
-                      setDraft(nextItems.length ? { ...draft, items: nextItems } : null);
+                      const nextBase = draft.baseItems.filter((_, k) => k !== idx);
+                      setDraft(nextItems.length ? { ...draft, items: nextItems, baseItems: nextBase } : null);
                     }}
                     className="cursor-pointer px-1 text-muted hover:text-danger"
                   >

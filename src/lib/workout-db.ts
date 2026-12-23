@@ -1,6 +1,7 @@
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import * as s from "../db/schema";
 import type { DB } from "../db";
+import { setValuesChanged } from "./sets";
 
 /**
  * Bloquea la fila del usuario hasta el final de la transacción, para poner en fila
@@ -36,9 +37,15 @@ export async function replaceRoutineSets(db: DB, routineExerciseId: number, rows
       .where(eq(s.routineExercises.id, routineExerciseId))
       .for("no key update");
     if (!row) return false;
+    const before = await tx
+      .select({ reps: s.routineSets.reps, weightKg: s.routineSets.weightKg })
+      .from(s.routineSets)
+      .where(eq(s.routineSets.routineExerciseId, routineExerciseId))
+      .orderBy(asc(s.routineSets.position), asc(s.routineSets.id));
+    const setsUpdatedAt = setValuesChanged(before, rows) ? new Date() : undefined;
     await tx.delete(s.routineSets).where(eq(s.routineSets.routineExerciseId, routineExerciseId));
     if (rows.length) await tx.insert(s.routineSets).values(rows.map((x) => ({ ...x, routineExerciseId })));
-    if (restSeconds !== undefined) await tx.update(s.routineExercises).set({ restSeconds }).where(eq(s.routineExercises.id, routineExerciseId));
+    if (restSeconds !== undefined || setsUpdatedAt) await tx.update(s.routineExercises).set({ restSeconds, setsUpdatedAt }).where(eq(s.routineExercises.id, routineExerciseId));
     return true;
   });
 }

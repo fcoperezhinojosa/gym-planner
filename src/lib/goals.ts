@@ -169,7 +169,7 @@ export function computeNutritionTargets(p: {
       : Math.round(remainingKcal / 4);
 
   const cardioMinPerWeek =
-    p.goal?.targetCardioMinPerWeek && p.goal.targetCardioMinPerWeek >= 0
+    typeof p.goal?.targetCardioMinPerWeek === "number" && p.goal.targetCardioMinPerWeek >= 0
       ? Math.round(p.goal.targetCardioMinPerWeek)
       : 120;
 

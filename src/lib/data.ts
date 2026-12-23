@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { getDb, schema as s } from "@/db";
 import { cacheTags } from "./cache-tags";
 import { resolveDay, type DaySlot, type DayKind } from "./schedule";
@@ -600,15 +600,19 @@ export async function getSessionDetail(userId: number, sessionId: number) {
   };
 }
 
+/** `endedAtMs`: cuándo se terminó esa sesión, para saber si la rutina se cambió después. */
+export type LastSets = { date: string; endedAtMs: number; sets: { reps: number; weightKg: number; completed: boolean }[] };
+
 /**
- * Para cada ejercicio, las series de la última sesión terminada en la que apareció.
+ * Para cada ejercicio, las series completadas de la última sesión terminada en la que se hizo.
+ * Las series sin marcar no cuentan: ni como «última vez» ni para prellenar.
  * Se usa para prellenar pesos (sobrecarga progresiva) y mostrar "la última vez".
  */
 export async function lastSetsByExercise(userId: number, exerciseIds: string[], excludeSessionId?: number) {
   "use cache: remote";
   cacheLife("hours");
   cacheTag(cacheTags.analytics(userId));
-  const out = new Map<string, { date: string; sets: { reps: number; weightKg: number; completed: boolean }[] }>();
+  const out = new Map<string, LastSets>();
   const uniqueIds = [...new Set(exerciseIds)];
   if (!uniqueIds.length) return out;
   const db = await getDb();
@@ -618,6 +622,7 @@ export async function lastSetsByExercise(userId: number, exerciseIds: string[], 
         exerciseId: s.sessionExercises.exerciseId,
         sessionExerciseId: s.sessionExercises.id,
         date: s.workoutSessions.date,
+        endedAt: s.workoutSessions.endedAt,
       })
       .from(s.sessionExercises)
       .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.sessionExercises.sessionId))
@@ -625,6 +630,12 @@ export async function lastSetsByExercise(userId: number, exerciseIds: string[], 
         and(
           eq(s.workoutSessions.userId, userId),
           inArray(s.sessionExercises.exerciseId, uniqueIds),
+          exists(
+            db
+              .select({ id: s.sessionSets.id })
+              .from(s.sessionSets)
+              .where(and(eq(s.sessionSets.sessionExerciseId, s.sessionExercises.id), eq(s.sessionSets.completed, true))),
+          ),
           isNotNull(s.workoutSessions.endedAt),
           excludeSessionId !== undefined ? ne(s.workoutSessions.id, excludeSessionId) : undefined,
         ),
@@ -641,23 +652,21 @@ export async function lastSetsByExercise(userId: number, exerciseIds: string[], 
     .select({
       exerciseId: latest.exerciseId,
       date: latest.date,
-      setId: s.sessionSets.id,
+      endedAt: latest.endedAt,
       reps: s.sessionSets.reps,
       weightKg: s.sessionSets.weightKg,
       completed: s.sessionSets.completed,
     })
     .from(latest)
-    .leftJoin(s.sessionSets, eq(s.sessionSets.sessionExerciseId, latest.sessionExerciseId))
+    .innerJoin(s.sessionSets, and(eq(s.sessionSets.sessionExerciseId, latest.sessionExerciseId), eq(s.sessionSets.completed, true)))
     .orderBy(asc(latest.exerciseId), asc(s.sessionSets.position), asc(s.sessionSets.id));
   for (const r of rows) {
     let entry = out.get(r.exerciseId);
     if (!entry) {
-      entry = { date: r.date, sets: [] };
+      entry = { date: r.date, endedAtMs: r.endedAt?.getTime() ?? 0, sets: [] };
       out.set(r.exerciseId, entry);
     }
-    if (r.setId !== null && r.reps !== null && r.weightKg !== null && r.completed !== null) {
-      entry.sets.push({ reps: r.reps, weightKg: r.weightKg, completed: r.completed });
-    }
+    entry.sets.push({ reps: r.reps, weightKg: r.weightKg, completed: r.completed });
   }
   return out;
 }

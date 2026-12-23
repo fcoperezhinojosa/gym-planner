@@ -109,13 +109,13 @@ function ActivityFormInner({
       {activeMeasure === "km" && (
         <div>
           <label className={label} htmlFor="distanceKm">Distancia (km)</label>
-          <input id="distanceKm" name="distanceKm" type="number" inputMode="decimal" step="0.1" min={0.1} className={input} value={distanceKm} onChange={(e) => setDistanceKm(Number(e.target.value) || 0)} />
+          <input id="distanceKm" name="distanceKm" type="number" inputMode="decimal" step="any" min={0.01} className={input} value={distanceKm} onChange={(e) => setDistanceKm(Number(e.target.value) || 0)} />
         </div>
       )}
       {activeMeasure === "steps" && (
         <div>
           <label className={label} htmlFor="steps">Pasos</label>
-          <input id="steps" name="steps" type="number" inputMode="numeric" pattern="[0-9]*" step={100} min={1} className={input} value={steps} onChange={(e) => setSteps(Number(e.target.value) || 0)} />
+          <input id="steps" name="steps" type="number" inputMode="numeric" pattern="[0-9]*" min={1} className={input} value={steps} onChange={(e) => setSteps(Number(e.target.value) || 0)} />
         </div>
       )}
       <div>
