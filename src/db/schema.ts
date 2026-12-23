@@ -98,6 +98,8 @@ export const routineExercises = pgTable(
     position: integer("position").notNull(),
     restSeconds: integer("rest_seconds").notNull().default(60),
     notes: text("notes"),
+    /** Última vez que se cambiaron a propósito sus pesos o reps. Si es posterior al último entreno, manda la rutina. */
+    setsUpdatedAt: timestamp("sets_updated_at", { withTimezone: true }),
   },
   (t) => [index("routine_exercises_routine_idx").on(t.routineId)],
 );

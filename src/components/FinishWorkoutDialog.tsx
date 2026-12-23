@@ -7,6 +7,9 @@ import { clearPauseState } from "@/lib/session-timer";
 import { toast } from "./Toast";
 import { Button, cx, input, label } from "./ui";
 
+/** Minutos enteros; 0 si el campo está vacío o no es válido. */
+const parseMinutes = (text: string) => Math.max(0, Math.round(Number(text) || 0));
+
 export function FinishWorkoutDialog({
   sessionId,
   sync,
@@ -30,7 +33,9 @@ export function FinishWorkoutDialog({
   bodyWeightKg: number;
   onClose: () => void;
 }) {
-  const [minutes, setMinutes] = useState(defaultMinutes);
+  // Texto y no número: así el campo se puede vaciar mientras se escribe.
+  const [minutesText, setMinutesText] = useState(String(defaultMinutes));
+  const minutes = parseMinutes(minutesText);
   const [intensity, setIntensity] = useState<Intensity>("moderate");
   const [notes, setNotes] = useState("");
   const [updateRoutine, setUpdateRoutine] = useState(true);
@@ -38,7 +43,9 @@ export function FinishWorkoutDialog({
   const [newRoutineName, setNewRoutineName] = useState(`${routineName} v2`);
   const [hasCardio, setHasCardio] = useState(false);
   const [cardioType, setCardioType] = useState<string>("running");
-  const [cardioMinutes, setCardioMinutes] = useState(20);
+  const [cardioMinutesText, setCardioMinutesText] = useState("20");
+  const cardioMinutes = parseMinutes(cardioMinutesText);
+  const invalidMinutes = minutes < 1 || (hasCardio && cardioMinutes < 1);
   const [cardioIntensity, setCardioIntensity] = useState<Intensity>("moderate");
   const [pending, start] = useTransition();
   const gymKcal = estimateKcal(metFor("gym", intensity), bodyWeightKg, minutes);
@@ -67,7 +74,7 @@ export function FinishWorkoutDialog({
         <h2 className="font-display text-lg font-bold">Terminar entrenamiento</h2>
         <div>
           <label className={label} htmlFor="min">Duración (min)</label>
-          <input id="min" type="number" inputMode="numeric" pattern="[0-9]*" min={1} className={input} value={minutes} onChange={(e) => setMinutes(Math.max(1, Number(e.target.value) || 1))} />
+          <input id="min" type="number" inputMode="numeric" pattern="[0-9]*" min={1} className={input} value={minutesText} onChange={(e) => setMinutesText(e.target.value)} />
         </div>
         <div>
           <span className={label}>Intensidad</span>
@@ -135,8 +142,8 @@ export function FinishWorkoutDialog({
                     pattern="[0-9]*"
                     min={1}
                     className={input}
-                    value={cardioMinutes}
-                    onChange={(e) => setCardioMinutes(Math.max(1, Number(e.target.value) || 1))}
+                    value={cardioMinutesText}
+                    onChange={(e) => setCardioMinutesText(e.target.value)}
                   />
                 </div>
               </div>
@@ -205,6 +212,7 @@ export function FinishWorkoutDialog({
           ≈ <strong className="text-fg">{totalKcal} kcal</strong> estimadas con tu peso de {bodyWeightKg} kg
           {hasCardio && ` (${gymKcal} gym + ${cardioKcal} cardio)`}
         </p>
+        {invalidMinutes && <p className="text-sm text-danger">Indica una duración de al menos 1 minuto.</p>}
         <div className="flex gap-2">
           <Button type="button" variant="secondary" className="flex-1" disabled={pending} onClick={onClose}>
             Seguir
@@ -212,7 +220,7 @@ export function FinishWorkoutDialog({
           <Button
             type="button"
             className="flex-[2]"
-            disabled={pending}
+            disabled={pending || invalidMinutes}
             onClick={() => {
               const cardio = hasCardio ? { type: cardioType, durationMin: cardioMinutes, intensity: cardioIntensity } : undefined;
               const opts: QueuedFinish = hasExerciseChanges && hasRoutine

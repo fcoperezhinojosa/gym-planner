@@ -230,13 +230,20 @@ export function SessionRunner({
 
   // Al montar en cliente, recuperar estado de pausa, descanso activo y cola pendiente.
   useEffect(() => {
+    const run = () => {
+      if (!navigator.onLine) return;
+      syncSession(session.id, idsKey ? idsKey.split(",").map(Number) : []).catch(() => {});
+    };
     if (finished) {
       clearFinish(session.id);
       clearPauseState(session.id);
       clearRestTimerState(session.id);
       nativeRestActiveRef.current = false;
       void stopNativeRestTimer();
-      return;
+      // Un entreno terminado también se puede corregir sin cobertura: envía lo que quedó en el móvil.
+      run();
+      window.addEventListener("online", run);
+      return () => window.removeEventListener("online", run);
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPauseState(readPauseState(session.id));
@@ -335,10 +342,6 @@ export function SessionRunner({
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onFocus);
 
-    const run = () => {
-      if (!navigator.onLine) return;
-      syncSession(session.id, idsKey ? idsKey.split(",").map(Number) : []).catch(() => {});
-    };
     run();
     window.addEventListener("online", run);
     return () => {

@@ -29,7 +29,8 @@ import {
 import { normalizeSlot, planSwapOverrides, type DayKind } from "@/lib/schedule";
 import { generateToken } from "@/lib/api-tokens";
 import { cacheTags } from "@/lib/cache-tags";
-import { lastSetsByExercise } from "@/lib/data";
+import { lastSetsByExercise, type LastSets } from "@/lib/data";
+import { prefillSets } from "@/lib/sets";
 import { isValidTimeZone } from "@/lib/reminders";
 import { isValidWorkoutTone, normalizeWorkoutMinute } from "@/lib/workout-motivation";
 import { GOAL_OPTIONS, isGoalType, isRirLevel } from "@/lib/goals";
@@ -252,7 +253,7 @@ export async function duplicateRoutine(routineId: number) {
           .orderBy(asc(s.routineSets.position), asc(s.routineSets.id)),
         tx
           .insert(s.routineExercises)
-          .values(exs.map((e) => ({ routineId: copy.id, exerciseId: e.exerciseId, position: e.position, restSeconds: e.restSeconds, notes: e.notes })))
+          .values(exs.map((e) => ({ routineId: copy.id, exerciseId: e.exerciseId, position: e.position, restSeconds: e.restSeconds, notes: e.notes, setsUpdatedAt: e.setsUpdatedAt })))
           .returning({ id: s.routineExercises.id }),
       ]);
       const setsByEx = new Map<number, typeof allSets>();
@@ -609,8 +610,8 @@ export async function startWorkout(routineId: number | null, date?: string) {
       : Promise.resolve([]),
   ]);
   let name = "Entrenamiento libre";
-  let template: { exerciseId: string; restSeconds: number; notes: string | null; sets: { reps: number; weightKg: number; type: string }[] }[] = [];
-  let last = new Map<string, { date: string; sets: { reps: number; weightKg: number; completed: boolean }[] }>();
+  let template: { exerciseId: string; restSeconds: number; notes: string | null; setsUpdatedAt: Date | null; sets: { reps: number; weightKg: number; type: string }[] }[] = [];
+  let last = new Map<string, LastSets>();
   if (routineId) {
     if (!routine) throw new Error("Rutina no encontrada");
     name = routine.name;
@@ -630,6 +631,7 @@ export async function startWorkout(routineId: number | null, date?: string) {
         exerciseId: e.exerciseId,
         restSeconds: e.restSeconds,
         notes: e.notes,
+        setsUpdatedAt: e.setsUpdatedAt,
         sets: setsByEx.get(e.id) ?? [],
       }));
     }
@@ -659,14 +661,16 @@ export async function startWorkout(routineId: number | null, date?: string) {
         .insert(s.sessionExercises)
         .values(template.map((t, i) => ({ sessionId: session.id, exerciseId: t.exerciseId, position: i, restSeconds: t.restSeconds, notes: t.notes })))
         .returning({ id: s.sessionExercises.id });
-      // Prellenado: mismo nº de series que la plantilla; pesos/reps de la última vez si existen.
+      // Prellenado: mismo nº de series que la plantilla; pesos/reps de la última vez (o de la rutina, si se cambió después).
       const setRows = template.flatMap((t, idx) => {
-        const prev = last.get(t.exerciseId)?.sets ?? [];
         const sessionExerciseId = insertedExs[idx].id;
-        return t.sets.map((x, k) => {
-          const p = prev[k] ?? prev[prev.length - 1];
-          return { sessionExerciseId, position: k, reps: p?.reps ?? x.reps, weightKg: p?.weightKg ?? x.weightKg, type: x.type };
-        });
+        return prefillSets(t.sets, last.get(t.exerciseId), t.setsUpdatedAt).map((x, k) => ({
+          sessionExerciseId,
+          position: k,
+          reps: x.reps,
+          weightKg: x.weightKg,
+          type: x.type,
+        }));
       });
       if (setRows.length) await tx.insert(s.sessionSets).values(setRows);
     }
@@ -1406,10 +1410,12 @@ export async function applyCoachAction(
 
     if (!reRows.length) return { ok: false, error: "Ese ejercicio ya no está en la rutina" };
 
-    await db
-      .update(s.routineSets)
-      .set({ weightKg: nextW })
-      .where(inArray(s.routineSets.routineExerciseId, reRows.map((r) => r.id)));
+    const reIds = reRows.map((r) => r.id);
+    await db.transaction(async (tx) => {
+      await tx.update(s.routineSets).set({ weightKg: nextW }).where(inArray(s.routineSets.routineExerciseId, reIds));
+      // Marca el cambio para que el próximo entreno empiece con este peso y no con el de la última vez.
+      await tx.update(s.routineExercises).set({ setsUpdatedAt: new Date() }).where(inArray(s.routineExercises.id, reIds));
+    });
 
     updateTag(cacheTags.routine(routine.id));
     updateTag(cacheTags.routines(user.id));

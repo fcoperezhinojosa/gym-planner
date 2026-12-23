@@ -4,7 +4,10 @@ import type { DB } from "../db";
 import { summarizeDailyMeals } from "./meals";
 import { lockUser } from "./workout-db";
 
-/** Recalcula las kcal y macros del día a partir de sus comidas. Llamar dentro de una transacción con `lockUser`. */
+/**
+ * Recalcula las kcal y macros del día a partir de sus comidas. Llamar dentro de una transacción con `lockUser`.
+ * Un total escrito a mano se respeta mientras las comidas registradas no lo superen.
+ */
 async function syncIntakeFromMeals(tx: DB, userId: number, date: string) {
   const rows = await tx
     .select({ kcal: s.mealLogs.kcal, proteinG: s.mealLogs.proteinG, carbsG: s.mealLogs.carbsG, fatG: s.mealLogs.fatG })
@@ -12,7 +15,18 @@ async function syncIntakeFromMeals(tx: DB, userId: number, date: string) {
     .where(and(eq(s.mealLogs.userId, userId), eq(s.mealLogs.date, date)));
   const sum = summarizeDailyMeals(rows);
   if (rows.length > 0) {
-    const values = { kcal: sum.kcal, proteinG: sum.proteinG, carbsG: sum.carbsG, fatG: sum.fatG, source: "meals" };
+    const [current] = await tx
+      .select({ kcal: s.intakeLogs.kcal, source: s.intakeLogs.source })
+      .from(s.intakeLogs)
+      .where(and(eq(s.intakeLogs.userId, userId), eq(s.intakeLogs.date, date)));
+    const keepManual = current?.source === "manual" && current.kcal >= sum.kcal;
+    const values = {
+      kcal: keepManual ? current.kcal : sum.kcal,
+      proteinG: sum.proteinG,
+      carbsG: sum.carbsG,
+      fatG: sum.fatG,
+      source: keepManual ? "manual" : "meals",
+    };
     await tx
       .insert(s.intakeLogs)
       .values({ userId, date, ...values })
