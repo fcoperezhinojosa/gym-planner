@@ -21,6 +21,7 @@ import {
   isWellbeingTag,
   normalizeWellbeingEnergy,
   normalizeWellbeingTags,
+  buildWellbeingOverview,
   summarizeWellbeingPeriod,
   wellbeingPrimaryEmoji,
   wellbeingPrimarySymptom,
@@ -212,6 +213,15 @@ describe("wellbeing helpers", () => {
       expect(s.episodes[0].dayCount).toBe(3);
     }
     expect(summarizeWellbeingPeriod(logs, new Set(), 2025).episodes).toEqual([]);
+  });
+
+  it("prepara para Analítica solo los años con registros y sin el historial diario", () => {
+    const logs = [sick("2020-05-01", "cold"), sick("2026-12-01", "fever"), sick("2026-12-02", "fever")];
+    const o = buildWellbeingOverview(logs, ["2026-12-01"], "2026-12-23");
+    expect(o.years.map((y) => [y.year, y.unwellDays])).toEqual([[2020, 1], [2026, 2]]);
+    expect(o.currentMonth).toMatchObject({ month: 12, unwellDays: 2, episodeCount: 1 });
+    expect(o.years[1].episodes[0]).not.toHaveProperty("logs");
+    expect(buildWellbeingOverview([], [], "2026-12-23").years.map((y) => y.year)).toEqual([2026]);
   });
 
   it("devuelve valores vacíos limpios cuando no hay registros", () => {

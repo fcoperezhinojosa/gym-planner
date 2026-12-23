@@ -14,6 +14,7 @@ import { withBackParams } from "@/lib/navigation";
 import { epley1RM, weekStreak } from "@/lib/stats";
 import { getToday } from "@/lib/today";
 import { summarizeDays } from "@/lib/week";
+import { buildWellbeingOverview } from "@/lib/wellbeing";
 import AnalyticsLoading from "./loading";
 
 export const metadata: Metadata = { title: "Analítica" };
@@ -113,7 +114,7 @@ async function AnalyticsContent() {
         defaultIntake={user.dailyIntakeKcal}
       />
 
-      <WellbeingSummaryCard logs={wellbeingLogs} trainedDates={trainedDates} today={today} />
+      <WellbeingSummaryCard overview={buildWellbeingOverview(wellbeingLogs, trainedDates, today)} today={today} />
 
       <Card className="p-4">
         <h2 className="mb-3 font-semibold">Kcal de ejercicio por semana <span className="text-xs font-normal text-muted">(estimadas)</span></h2>
