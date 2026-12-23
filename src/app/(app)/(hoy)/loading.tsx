@@ -16,6 +16,10 @@ export default function Loading() {
         <div className="h-[112px] rounded-[22px] bg-card-2 md:h-[140px] md:rounded-[26px]" />
       </div>
       <div className="h-[114px] rounded-3xl bg-card-2 md:h-[130px]" />
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="h-[144px] rounded-[22px] bg-card-2 md:h-[164px] md:rounded-[26px]" />
+        <div className="h-[144px] rounded-[22px] bg-card-2 md:h-[164px] md:rounded-[26px]" />
+      </div>
     </div>
   );
 }

@@ -10,11 +10,29 @@ import {
   type WellbeingLogEntry,
 } from "@/lib/wellbeing";
 import { WellbeingSheet } from "./WellbeingSheet";
-import { Pill, cx } from "./ui";
+import { cx } from "./ui";
+
+const ICON = { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round" } as const;
+
+function PlusIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" strokeWidth={2.5} {...ICON}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function EditIcon() {
+  return (
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" strokeWidth={2.2} {...ICON}>
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+  );
+}
 
 /**
- * Tarjeta interactiva en la pantalla Hoy (debajo del anillo y encima del plan de la semana).
- * Permite registrar o editar cómo ha ido el día en cualquier momento con el Bottom Sheet adaptativo.
+ * Tarjeta compacta de bienestar en el dúo bento de Hoy (debajo del plan de la semana).
+ * Abre el Bottom Sheet adaptativo para registrar o editar cómo ha ido el día.
  */
 export function TodayWellbeingCard({
   date,
@@ -27,101 +45,101 @@ export function TodayWellbeingCard({
 
   const unwell = log ? isUnwellStatus(log.status) : false;
   const statusMeta = log ? wellbeingStatusMeta(log.status) : null;
-  const emoji = log ? wellbeingPrimaryEmoji(log) : "✨";
+  const emoji = log ? wellbeingPrimaryEmoji(log) : null;
+  const energy = log?.energy ?? null;
+
+  const summaryParts: string[] = [];
+  if (log) {
+    const tagLabels = log.tags
+      .map((t) => wellbeingTagMeta(t)?.shortLabel)
+      .filter((label): label is string => Boolean(label));
+    if (tagLabels.length > 0) summaryParts.push(tagLabels.slice(0, 2).join(" · "));
+    if (unwell && log.severity) summaryParts.push(wellbeingSeverityMeta(log.severity).label);
+    if (unwell) summaryParts.push("No penaliza");
+    else if (summaryParts.length === 0 && log.notes) summaryParts.push(log.notes);
+  }
+  const summaryText = summaryParts.join(" · ");
+
+  const filledDotClass = unwell
+    ? "bg-warn"
+    : statusMeta?.isPositive
+      ? "bg-good"
+      : "bg-accent";
 
   return (
     <>
-      <section
-        aria-label="Bienestar de hoy"
-        className={cx(
-          "rounded-3xl border px-4 py-3.5 transition-colors md:px-[18px] md:py-4",
-          !log
-            ? "border-accent/35 bg-accent-soft/60"
-            : unwell
-              ? "border-warn/40 bg-warn-soft/75"
-              : statusMeta?.isPositive
-                ? "border-good/30 bg-mint/60"
-                : "border-line bg-surface",
-        )}
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={log ? `Bienestar de hoy: ${statusMeta?.label}. Editar` : "Bienestar de hoy: sin registrar. Registrar"}
+        className="flex min-h-[144px] w-full cursor-pointer flex-col justify-between rounded-[22px] border border-line bg-card p-3.5 text-left transition hover:border-accent/40 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
       >
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="text-[13px] font-semibold text-muted">Cómo estás</span>
+          <span
+            aria-hidden="true"
+            className={cx(
+              "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full md:h-8 md:w-8",
+              log ? "border border-line bg-surface text-fg" : "bg-accent text-accent-fg",
+            )}
+          >
+            {log ? <EditIcon /> : <PlusIcon />}
+          </span>
+        </div>
+
         {!log ? (
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="font-display text-[16px] font-bold leading-snug text-fg">
-                ✨ ¿Cómo te encuentras hoy?
-              </h2>
-              <p className="mt-0.5 text-xs text-muted">
-                Registra tu energía, hábitos o si estás enfermo sin esperar al aviso.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              className="inline-flex h-10 shrink-0 cursor-pointer items-center rounded-full bg-accent px-4 text-xs font-bold text-accent-fg transition hover:brightness-110 active:scale-[.98]"
-            >
-              Registrar
-            </button>
+          <div className="my-1.5 space-y-0.5">
+            <span className="block font-display text-[17px] font-bold leading-snug text-fg md:text-[19px]">
+              ¿Qué tal hoy?
+            </span>
+            <p className="text-[11px] leading-tight text-muted md:text-xs">
+              Energía, hábitos o salud
+            </p>
           </div>
         ) : (
-          <div className="space-y-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-lg leading-none" aria-hidden="true">
-                    {emoji}
-                  </span>
-                  <h2 className="font-display text-[16px] font-bold text-fg">
-                    Hoy: {statusMeta?.label}
-                  </h2>
-                  {log.energy !== null && (
-                    <span className="text-xs font-semibold text-muted tabular">
-                      · Energía {log.energy}/5
-                    </span>
-                  )}
-                  {unwell && log.severity && (
-                    <Pill>{wellbeingSeverityMeta(log.severity).label}</Pill>
-                  )}
-                </div>
-                {log.notes && (
-                  <p className="line-clamp-2 text-xs text-muted">{log.notes}</p>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setOpen(true)}
-                className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border border-line bg-card px-3 text-xs font-semibold text-fg transition hover:bg-card-2"
-              >
-                Editar
-              </button>
+          <div className="my-1.5 min-w-0 space-y-1">
+            <div className="flex items-center gap-1.5">
+              {emoji && (
+                <span className="text-lg leading-none" aria-hidden="true">
+                  {emoji}
+                </span>
+              )}
+              <span className="truncate font-display text-[17px] font-bold leading-tight text-fg md:text-[19px]">
+                {statusMeta?.label}
+              </span>
             </div>
-
-            {log.tags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {log.tags.map((t) => {
-                  const meta = wellbeingTagMeta(t);
-                  if (!meta) return null;
-                  return (
-                    <span
-                      key={t}
-                      className="inline-flex items-center gap-1 rounded-full bg-card/85 px-2.5 py-0.5 text-xs font-medium text-fg ring-1 ring-line"
-                    >
-                      <span aria-hidden="true">{meta.emoji}</span>
-                      <span>{meta.shortLabel}</span>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-
-            {unwell && (
-              <p className="text-xs text-muted">
-                Recupérate tranquilo · no penaliza tu cumplimiento del plan.
+            {summaryText && (
+              <p className="line-clamp-2 text-[11px] leading-tight text-muted md:text-xs">
+                {summaryText}
               </p>
             )}
           </div>
         )}
-      </section>
+
+        <div className="flex w-full items-center justify-between gap-1.5 pt-1">
+          <span className="text-[11px] font-semibold text-muted">Energía</span>
+          <div className="flex items-center gap-1.5">
+            <span
+              role="img"
+              aria-label={energy !== null ? `Energía ${energy} de 5` : "Energía sin registrar"}
+              className="flex gap-1"
+            >
+              {[1, 2, 3, 4, 5].map((n) => (
+                <span
+                  key={n}
+                  className={cx(
+                    "h-2 w-2 rounded-full md:h-2.5 md:w-2.5",
+                    energy !== null && n <= energy ? filledDotClass : "bg-card-2",
+                  )}
+                />
+              ))}
+            </span>
+            <span className="text-[11px] font-semibold text-muted tabular">
+              {energy !== null ? `${energy}/5` : "—/5"}
+            </span>
+          </div>
+        </div>
+      </button>
 
       <WellbeingSheet
         open={open}
