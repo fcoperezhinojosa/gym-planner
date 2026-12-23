@@ -71,6 +71,15 @@ function PlayIcon() {
   );
 }
 
+function CameraIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" strokeWidth={2.2} {...ICON}>
+      <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z" />
+      <circle cx="12" cy="12.5" r="3.2" />
+    </svg>
+  );
+}
+
 const RING_R = 130;
 const RING_C = 2 * Math.PI * RING_R;
 const RING_GAP = 14;
@@ -365,8 +374,6 @@ async function TodayContent() {
         </TodayPlanProvider>
       )}
 
-      <TodayWellbeingCard date={today} log={day.wellbeingLog ?? null} />
-
       {day.planned.source === "none" && day.planned.weekIndex === null && (
         <Card className="rounded-[20px] p-4 text-sm">
           Aún no tienes plan semanal. <Link href="/plan" className="font-semibold text-accent-text hover:underline">Créalo aquí</Link> para que cada día te diga qué toca.
@@ -397,46 +404,6 @@ async function TodayContent() {
           </div>
         </div>
       </div>
-
-      {/* Resumen compacto de Comidas y Proteína de hoy */}
-      <section aria-label="Comidas de hoy" className="rounded-3xl border border-line bg-surface px-4 py-3.5 md:px-[18px] md:py-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-[17px] font-bold">Comidas de hoy</h2>
-            <p className="text-xs text-muted tabular">
-              {mealSum.count > 0
-                ? `${mealSum.kcal.toLocaleString("es-ES")} / ${targets.targetDailyKcal.toLocaleString("es-ES")} kcal · Proteína ${mealSum.proteinG}/${targets.proteinG} g`
-                : `Meta ${targets.targetDailyKcal.toLocaleString("es-ES")} kcal · ${targets.proteinG} g proteína`}
-            </p>
-          </div>
-          <Link
-            href="/comidas"
-            prefetch={true}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-accent px-3.5 text-xs font-bold text-accent-fg transition hover:brightness-110"
-          >
-            📸 Registrar
-          </Link>
-        </div>
-        <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-card-2">
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{ width: `${proteinPct}%`, background: "var(--series-2)" }}
-          />
-        </div>
-      </section>
-
-      {topInsight && (
-        <Link href="/coach" className="block">
-          <section className="flex items-center justify-between gap-3 rounded-3xl border border-accent/30 bg-accent-soft px-4 py-3 text-accent-ink transition hover:border-accent">
-            <div className="min-w-0">
-              <span className="block text-[10px] font-bold tracking-wider uppercase opacity-75">✨ Consejo de tu Coach</span>
-              <p className="truncate font-display text-sm font-bold">{topInsight.title}</p>
-              <p className="line-clamp-1 text-xs opacity-90">{topInsight.body}</p>
-            </div>
-            <span className="shrink-0 text-sm font-bold">→</span>
-          </section>
-        </Link>
-      )}
 
       <section aria-label="Plan de la semana" className="space-y-2.5 rounded-3xl border border-line bg-surface px-4 py-3 md:space-y-3.5 md:px-[18px] md:py-4">
         <div className="flex items-baseline justify-between">
@@ -480,6 +447,65 @@ async function TodayContent() {
           </div>
         </div>
       </section>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <TodayWellbeingCard date={today} log={day.wellbeingLog ?? null} />
+
+        {/* Resumen compacto de Comidas y Proteína de hoy */}
+        <Link
+          href="/comidas"
+          prefetch={true}
+          aria-label="Comidas de hoy. Registrar comida"
+          className="flex min-h-[144px] flex-col justify-between rounded-[22px] border border-line bg-card p-3.5 transition hover:border-accent/40 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-semibold text-muted">Comidas</span>
+            <span
+              aria-hidden="true"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg md:h-8 md:w-8"
+            >
+              <CameraIcon />
+            </span>
+          </div>
+
+          <div className="my-1.5">
+            <span className="block font-display text-[28px] font-bold leading-none tracking-tight text-fg tabular md:text-[34px]">
+              {mealSum.kcal.toLocaleString("es-ES")}
+            </span>
+            <span className="mt-1 block text-[11px] text-muted tabular md:text-xs">
+              de {targets.targetDailyKcal.toLocaleString("es-ES")} kcal
+            </span>
+          </div>
+
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center justify-between text-[11px] font-semibold tabular">
+              <span className="text-muted">Prot</span>
+              <span className="text-fg">
+                {mealSum.proteinG}/{targets.proteinG} g
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-card-2">
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{ width: `${proteinPct}%`, background: "var(--series-2)" }}
+              />
+            </div>
+          </div>
+        </Link>
+      </div>
+
+      {topInsight && (
+        <Link href="/coach" className="block">
+          <section className="flex items-center justify-between gap-3 rounded-3xl border border-accent/30 bg-accent-soft px-4 py-3 text-accent-ink transition hover:border-accent">
+            <div className="min-w-0">
+              <span className="block text-[10px] font-bold tracking-wider uppercase opacity-75">✨ Consejo de tu Coach</span>
+              <p className="truncate font-display text-sm font-bold">{topInsight.title}</p>
+              <p className="line-clamp-1 text-xs opacity-90">{topInsight.body}</p>
+            </div>
+            <span className="shrink-0 text-sm font-bold">→</span>
+          </section>
+        </Link>
+      )}
 
       {routineOptions.length === 0 && (
         <Card className="flex items-center justify-between gap-3 rounded-[20px] p-4">
