@@ -13,6 +13,7 @@ import {
   type PushPayload,
 } from "./reminders";
 import { resolveDay, type DayKind } from "./schedule";
+import { isUnwellStatus, normalizeWellbeingStatus } from "./wellbeing";
 import { normalizeWorkoutMinute, pickWorkoutMotivationMessage } from "./workout-motivation";
 
 let vapidInitialized = false;
@@ -177,7 +178,7 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
       continue;
     }
 
-    const [todayActivities, todayIntake, goalRow] = await Promise.all([
+    const [todayActivities, todayIntake, goalRow, todayWellbeing] = await Promise.all([
       db
         .select({ id: s.activities.id })
         .from(s.activities)
@@ -193,12 +194,20 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
         .from(s.userGoals)
         .where(eq(s.userGoals.userId, user.id))
         .limit(1),
+      db
+        .select({ status: s.wellbeingLogs.status })
+        .from(s.wellbeingLogs)
+        .where(and(eq(s.wellbeingLogs.userId, user.id), eq(s.wellbeingLogs.date, today)))
+        .limit(1),
     ]);
 
     const targetProtein = goalRow[0]?.targetProteinG ?? Math.round(user.bodyWeightKg * 1.9);
     const loggedProtein = todayIntake[0]?.proteinG;
     const proteinShortfallG =
       loggedProtein !== null && loggedProtein !== undefined ? Math.max(0, targetProtein - loggedProtein) : 0;
+    const hasWellbeingToday = todayWellbeing.length > 0;
+    const isUnwellToday =
+      hasWellbeingToday && isUnwellStatus(normalizeWellbeingStatus(todayWellbeing[0].status));
 
     const decision = shouldSendDailyReminder({
       now,
@@ -210,6 +219,8 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
       hasActivityOrWorkoutToday: todayActivities.length > 0,
       hasIntakeToday: todayIntake.length > 0,
       proteinShortfallG,
+      hasWellbeingToday,
+      isUnwellToday,
     });
 
     if (!decision.shouldSend) {
@@ -221,6 +232,7 @@ export async function runDailyReminders(now: Date = new Date()): Promise<{
       missingIntake: decision.missingIntake,
       missingActivity: decision.missingActivity,
       missingProteinG: decision.missingProteinG,
+      missingWellbeing: decision.missingWellbeing,
     });
 
     const result = await sendPushToUser(user.id, payload);
@@ -357,14 +369,23 @@ export async function runWorkoutReminders(now: Date = new Date()): Promise<{
       continue;
     }
 
-    const [planned, todaySessions] = await Promise.all([
+    const [planned, todaySessions, todayWellbeing] = await Promise.all([
       resolveUserPlanForDate(db, user.id, today),
       db
         .select({ id: s.workoutSessions.id })
         .from(s.workoutSessions)
         .where(and(eq(s.workoutSessions.userId, user.id), eq(s.workoutSessions.date, today)))
         .limit(1),
+      db
+        .select({ status: s.wellbeingLogs.status })
+        .from(s.wellbeingLogs)
+        .where(and(eq(s.wellbeingLogs.userId, user.id), eq(s.wellbeingLogs.date, today)))
+        .limit(1),
     ]);
+
+    const isUnwellToday =
+      todayWellbeing.length > 0 &&
+      isUnwellStatus(normalizeWellbeingStatus(todayWellbeing[0].status));
 
     let alreadyStartedOrDoneToday = todaySessions.length > 0;
     if (!alreadyStartedOrDoneToday && planned.kind === "activity" && planned.activityType) {
@@ -392,6 +413,7 @@ export async function runWorkoutReminders(now: Date = new Date()): Promise<{
       plannedKind: planned.kind,
       plannedSource: planned.source,
       alreadyStartedOrDoneToday,
+      isUnwellToday,
     });
 
     if (!decision.shouldSend) {

@@ -58,6 +58,10 @@ export type ReminderCheckInput = {
   hasActivityOrWorkoutToday: boolean;
   hasIntakeToday: boolean;
   proteinShortfallG?: number;
+  /** Opcional: si false, falta registrar el check-in de bienestar de hoy. */
+  hasWellbeingToday?: boolean;
+  /** Opcional: si true (enfermo/lesionado hoy), no insiste con registrar actividad física. */
+  isUnwellToday?: boolean;
 };
 
 export type ReminderDecision = {
@@ -66,6 +70,7 @@ export type ReminderDecision = {
   missingIntake: boolean;
   missingActivity: boolean;
   missingProteinG?: number;
+  missingWellbeing?: boolean;
 };
 
 /**
@@ -74,15 +79,19 @@ export type ReminderDecision = {
  * - el recordatorio está activo,
  * - coincide la hora local configurada,
  * - aún no se ha enviado hoy,
- * - y falta registrar kcal comidas, alguna actividad/entreno hoy, o faltan ≥30 g de proteína.
+ * - y falta registrar kcal comidas, alguna actividad/entreno hoy (salvo si está enfermo/lesionado),
+ *   el check-in de bienestar o faltan ≥30 g de proteína.
  */
 export function shouldSendDailyReminder(input: ReminderCheckInput): ReminderDecision {
   const { date: today, hour } = localHourAndDate(input.now, input.reminderTimeZone);
   const missingIntake = !input.hasIntakeToday;
-  const missingActivity = !input.hasActivityOrWorkoutToday;
+  const missingActivity = input.isUnwellToday ? false : !input.hasActivityOrWorkoutToday;
+  const missingWellbeing = input.hasWellbeingToday === false;
   const missingProteinG =
     input.hasIntakeToday && (input.proteinShortfallG ?? 0) >= 30 ? Math.round(input.proteinShortfallG!) : 0;
-  const extra = missingProteinG > 0 ? { missingProteinG } : {};
+  const extra: { missingProteinG?: number; missingWellbeing?: boolean } = {};
+  if (missingProteinG > 0) extra.missingProteinG = missingProteinG;
+  if (missingWellbeing) extra.missingWellbeing = true;
 
   if (!input.reminderEnabled) {
     return { shouldSend: false, today, missingIntake, missingActivity, ...extra };
@@ -93,7 +102,7 @@ export function shouldSendDailyReminder(input: ReminderCheckInput): ReminderDeci
   if (input.reminderLastSentDate === today) {
     return { shouldSend: false, today, missingIntake, missingActivity, ...extra };
   }
-  if (!missingIntake && !missingActivity && missingProteinG === 0) {
+  if (!missingIntake && !missingActivity && missingProteinG === 0 && !missingWellbeing) {
     return { shouldSend: false, today, missingIntake, missingActivity };
   }
   return { shouldSend: true, today, missingIntake, missingActivity, ...extra };
@@ -103,11 +112,21 @@ export function buildReminderPayload({
   missingIntake,
   missingActivity,
   missingProteinG = 0,
+  missingWellbeing = false,
 }: {
   missingIntake: boolean;
   missingActivity: boolean;
   missingProteinG?: number;
+  missingWellbeing?: boolean;
 }): PushPayload {
+  if (missingWellbeing && (missingIntake || missingActivity)) {
+    return {
+      title: "Cierre del día · ¿Cómo ha ido hoy?",
+      body: "Registra cómo te has sentido, tus actividades y las kcal de hoy en 15 segundos.",
+      url: "/cierre",
+      tag: "daily-reminder",
+    };
+  }
   if (missingIntake && missingActivity) {
     return {
       title: "Cierre del día",
@@ -132,6 +151,14 @@ export function buildReminderPayload({
       tag: "daily-reminder",
     };
   }
+  if (!missingActivity && missingWellbeing) {
+    return {
+      title: "Cierre del día · ¿Cómo te has sentido hoy?",
+      body: "Apunta en 10 segundos tu energía y qué te ha sentado bien o mal hoy.",
+      url: "/cierre",
+      tag: "daily-reminder",
+    };
+  }
   return {
     title: "¿Algo de actividad hoy?",
     body: "¿Cuánto has caminado o qué actividades extra has hecho hoy? Regístralo antes de cerrar el día.",
@@ -150,6 +177,8 @@ export type WorkoutReminderCheckInput = {
   plannedKind: DayKind;
   plannedSource: "override" | "plan" | "none";
   alreadyStartedOrDoneToday: boolean;
+  /** Opcional: si hoy está marcado como enfermo/lesionado, no envía aviso motivador de gym. */
+  isUnwellToday?: boolean;
 };
 
 export type WorkoutReminderDecision = {
@@ -160,7 +189,8 @@ export type WorkoutReminderDecision = {
     | "wrong_time"
     | "already_sent"
     | "already_started"
-    | "rest_day";
+    | "rest_day"
+    | "unwell";
 };
 
 /**
@@ -171,6 +201,7 @@ export type WorkoutReminderDecision = {
  * - coincide la franja de 30 min en su zona horaria,
  * - aún no se ha enviado hoy,
  * - el usuario no ha empezado/completado ya el entreno hoy,
+ * - hoy no está marcado como enfermo o lesionado,
  * - y hoy no es un día de descanso en su plan activo (si no tiene plan, avisa todos los días).
  */
 export function shouldSendWorkoutReminder(
@@ -190,6 +221,9 @@ export function shouldSendWorkoutReminder(
   }
   if (input.alreadyStartedOrDoneToday) {
     return { shouldSend: false, today, reason: "already_started" };
+  }
+  if (input.isUnwellToday) {
+    return { shouldSend: false, today, reason: "unwell" };
   }
   if (input.plannedSource !== "none" && input.plannedKind === "rest") {
     return { shouldSend: false, today, reason: "rest_day" };

@@ -3,9 +3,10 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { WeeklyBarChart, WeeklyKcalChart } from "@/components/Charts";
 import { EnergyBalance } from "@/components/EnergyBalance";
+import { WellbeingSummaryCard } from "@/components/WellbeingSummaryCard";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { completedSetsInRange, getCalendarAndEnergy } from "@/lib/data";
+import { completedSetsInRange, getCalendarAndEnergy, listAllWellbeingLogs, listTrainedDates } from "@/lib/data";
 import { addDays, diffDays, formatShort, startOfWeek } from "@/lib/dates";
 import { baseDailyKcal, basalKcal, periodStart } from "@/lib/energy";
 import { MUSCLE_GROUPS, muscleGroup, type MuscleGroup } from "@/lib/labels";
@@ -37,9 +38,11 @@ async function AnalyticsContent() {
   const from = addDays(thisWeek, -7 * (WEEKS - 1));
   // Balance energético: hasta 6 meses atrás (lo máximo que muestra la vista "Mes").
   const energyFrom = [periodStart(today, "month", 6), periodStart(today, "week", 12)].sort()[0];
-  const [{ calendar: days, energy: energyDays }, sets] = await Promise.all([
+  const [{ calendar: days, energy: energyDays }, sets, wellbeingLogs, trainedDates] = await Promise.all([
     getCalendarAndEnergy(user.id, from, WEEKS * 7, energyFrom, diffDays(today, energyFrom) + 1),
     completedSetsInRange(user.id, from, addDays(thisWeek, 6)),
+    listAllWellbeingLogs(user.id),
+    listTrainedDates(user.id),
   ]);
   const bmr = basalKcal({
     sex: user.sex,
@@ -109,6 +112,8 @@ async function AnalyticsContent() {
         bmrExact={bmr.exact}
         defaultIntake={user.dailyIntakeKcal}
       />
+
+      <WellbeingSummaryCard logs={wellbeingLogs} trainedDates={trainedDates} today={today} />
 
       <Card className="p-4">
         <h2 className="mb-3 font-semibold">Kcal de ejercicio por semana <span className="text-xs font-normal text-muted">(estimadas)</span></h2>

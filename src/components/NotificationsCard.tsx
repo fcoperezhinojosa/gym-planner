@@ -831,8 +831,8 @@ export function NotificationsCard({
             <span className="block text-sm font-semibold">Cierre del día</span>
             <span className="block text-xs text-muted">
               {status === "native-ready"
-                ? "Te avisa cada día en este móvil para apuntar pasos, actividades extra y kcal"
-                : "Te recuerda apuntar pasos, actividades adicionales y kcal al final del día"}
+                ? "Te avisa cada día en este móvil para apuntar cómo ha ido el día, pasos/actividades y kcal"
+                : "Te recuerda registrar cómo te has sentido, pasos/actividades y kcal al final del día"}
             </span>
           </span>
           <input

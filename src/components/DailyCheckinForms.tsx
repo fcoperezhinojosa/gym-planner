@@ -2,9 +2,18 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { logIntake } from "@/app/actions";
+import {
+  isUnwellStatus,
+  wellbeingPrimaryEmoji,
+  wellbeingSeverityMeta,
+  wellbeingStatusMeta,
+  wellbeingTagMeta,
+  type WellbeingLogEntry,
+} from "@/lib/wellbeing";
 import { ActivityForm, type WalkingMeasure } from "./ActivityForm";
+import { WellbeingForm } from "./WellbeingSheet";
 import { toast } from "./Toast";
-import { Button, Card, cx, input, label } from "./ui";
+import { Button, Card, Pill, cx, input, label } from "./ui";
 
 const PRESETS: { id: string; label: string; type: string; measure?: WalkingMeasure }[] = [
   { id: "steps", label: "🚶 Pasos", type: "walking", measure: "steps" },
@@ -138,6 +147,95 @@ export function QuickActivityCard({
         heightCm={heightCm}
         defaultType={preset.type}
         defaultMeasure={preset.measure ?? "minutes"}
+      />
+    </Card>
+  );
+}
+
+/** Tarjeta de bienestar diario en /cierre (abierta por defecto si aún no se ha registrado hoy). */
+export function QuickWellbeingCard({
+  today,
+  initial,
+}: {
+  today: string;
+  initial: WellbeingLogEntry | null;
+}) {
+  const [editing, setEditing] = useState(!initial);
+
+  if (!editing && initial) {
+    const statusMeta = wellbeingStatusMeta(initial.status);
+    const unwell = isUnwellStatus(initial.status);
+    const emoji = wellbeingPrimaryEmoji(initial);
+    return (
+      <Card
+        className={cx(
+          "space-y-2.5 p-4",
+          unwell
+            ? "border-warn/40 bg-warn-soft/75"
+            : statusMeta.isPositive
+              ? "border-good/30 bg-mint/55"
+              : "",
+        )}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-lg leading-none" aria-hidden="true">
+                {emoji}
+              </span>
+              <h2 className="font-semibold">Bienestar hoy: {statusMeta.label}</h2>
+              {initial.energy !== null && (
+                <span className="text-xs font-semibold text-muted tabular">
+                  · Energía {initial.energy}/5
+                </span>
+              )}
+              {unwell && initial.severity && (
+                <Pill>{wellbeingSeverityMeta(initial.severity).label}</Pill>
+              )}
+            </div>
+            {initial.notes && <p className="text-xs text-muted">{initial.notes}</p>}
+          </div>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(true)}>
+            Editar
+          </Button>
+        </div>
+
+        {initial.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {initial.tags.map((t) => {
+              const meta = wellbeingTagMeta(t);
+              if (!meta) return null;
+              return (
+                <span
+                  key={t}
+                  className="inline-flex items-center gap-1 rounded-full bg-card/85 px-2.5 py-0.5 text-xs font-medium text-fg ring-1 ring-line"
+                >
+                  <span aria-hidden="true">{meta.emoji}</span>
+                  <span>{meta.shortLabel}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    );
+  }
+
+  return (
+    <Card className="space-y-3 p-4">
+      <div>
+        <h2 className="font-semibold">¿Cómo ha ido el día?</h2>
+        <p className="text-xs text-muted">
+          Apunta tu estado, energía, hábitos o si estás enfermo para ver qué te va bien a lo largo del año.
+        </p>
+      </div>
+      <WellbeingForm
+        key={`${today}-${initial?.status ?? "new"}-${initial?.energy ?? ""}-${initial?.severity ?? ""}-${initial?.tags.join(",") ?? ""}-${initial?.notes ?? ""}`}
+        date={today}
+        initial={initial}
+        onSaved={() => setEditing(false)}
+        onCancel={initial ? () => setEditing(false) : undefined}
+        saveLabel="Guardar bienestar"
       />
     </Card>
   );

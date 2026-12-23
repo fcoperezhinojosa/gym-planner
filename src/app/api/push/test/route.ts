@@ -35,8 +35,8 @@ export async function POST(request: Request) {
 
   try {
     let payload = {
-      title: "Notificaciones activas",
-      body: "Así te avisaré al final del día para registrar tu actividad y las kcal.",
+      title: "Cierre del día · ¿Cómo ha ido hoy?",
+      body: "Así te avisaré al final del día para registrar cómo te has sentido, tu actividad y las kcal.",
       url: "/cierre",
       tag: "test-notification",
     };

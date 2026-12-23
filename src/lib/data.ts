@@ -6,6 +6,15 @@ import { cacheTags } from "./cache-tags";
 import { resolveDay, type DaySlot, type DayKind } from "./schedule";
 import { range } from "./dates";
 import type { EnergyDay } from "./energy";
+import { activityLabel } from "./kcal";
+import {
+  isUnwellStatus,
+  normalizeWellbeingEnergy,
+  normalizeWellbeingSeverity,
+  normalizeWellbeingStatus,
+  normalizeWellbeingTags,
+  type WellbeingLogEntry,
+} from "./wellbeing";
 import { resolveUpcomingPlanSlots, type UpcomingPlanSlot } from "./workout-motivation";
 
 export type ExerciseLite = {
@@ -274,27 +283,47 @@ export async function getUpcomingPlanSlots(
   fromDate: string,
   days = 14,
 ): Promise<UpcomingPlanSlot[]> {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.calendar(userId), cacheTags.wellbeing(userId));
   const dates = range(fromDate, days);
   const toDate = dates[dates.length - 1] ?? fromDate;
-  const [plan, overrides, routines] = await Promise.all([
+  const db = await getDb();
+  const [plan, overrides, routines, wellbeingRows] = await Promise.all([
     getActivePlan(userId),
     getOverrides(userId, fromDate, toDate),
     listRoutineOptions(userId),
+    db
+      .select({ date: s.wellbeingLogs.date, status: s.wellbeingLogs.status })
+      .from(s.wellbeingLogs)
+      .where(and(eq(s.wellbeingLogs.userId, userId), gte(s.wellbeingLogs.date, fromDate), lte(s.wellbeingLogs.date, toDate))),
   ]);
-  return resolveUpcomingPlanSlots({
+  const unwellDates = new Set(
+    wellbeingRows
+      .filter((w) => isUnwellStatus(normalizeWellbeingStatus(w.status)))
+      .map((w) => w.date),
+  );
+  const slots = resolveUpcomingPlanSlots({
     dates,
     plan,
     days: plan?.days ?? [],
     overrides,
     routines,
   });
+  if (unwellDates.size === 0) return slots;
+  return slots.map((slot) =>
+    unwellDates.has(slot.date) ? { ...slot, skip: true, planName: null } : slot,
+  );
 }
 
 export type CalendarDay = {
   date: string;
   planned: DaySlot & { source: string; weekIndex: number | null; routineName: string | null; routineColor: string | null };
+  /** Título del entreno/actividad que tocaba este día y quedó cancelado al estar enfermo/lesionado. */
+  cancelledPlannedTitle?: string | null;
   sessions: { id: number; name: string; kcal: number | null; durationMin: number | null; finished: boolean }[];
   activities: { id: number; type: string; durationMin: number; kcal: number }[];
+  wellbeingLog?: WellbeingLogEntry | null;
 };
 
 type CalendarSessionRow = {
@@ -314,6 +343,24 @@ type CalendarActivityRow = {
   kcal: number;
 };
 
+function toWellbeingEntry(row: {
+  date: string;
+  status: string;
+  energy: number | null;
+  tags: string[];
+  severity: string | null;
+  notes: string | null;
+}): WellbeingLogEntry {
+  return {
+    date: row.date,
+    status: normalizeWellbeingStatus(row.status),
+    energy: normalizeWellbeingEnergy(row.energy),
+    tags: normalizeWellbeingTags(row.tags),
+    severity: normalizeWellbeingSeverity(row.severity),
+    notes: row.notes,
+  };
+}
+
 function assembleCalendarDays(
   dates: string[],
   plan: Awaited<ReturnType<typeof getActivePlan>>,
@@ -321,8 +368,10 @@ function assembleCalendarDays(
   routines: Awaited<ReturnType<typeof listRoutineOptions>>,
   sessions: CalendarSessionRow[],
   acts: CalendarActivityRow[],
+  wellbeingRows: WellbeingLogEntry[] = [],
 ): CalendarDay[] {
   const routineById = new Map(routines.map((r) => [r.id, r]));
+  const wellbeingByDate = new Map(wellbeingRows.map((w) => [w.date, w]));
   const sessionsByDate = new Map<string, CalendarDay["sessions"]>();
   for (const x of sessions) {
     const item = { id: x.id, name: x.name, kcal: x.kcal, durationMin: x.durationMin, finished: x.endedAt !== null };
@@ -340,11 +389,46 @@ function assembleCalendarDays(
   return dates.map((date) => {
     const r = resolveDay(date, plan, plan?.days ?? [], overrides);
     const routine = r.routineId ? routineById.get(r.routineId) : null;
+    const daySessions = sessionsByDate.get(date) ?? [];
+    const dayActs = actsByDate.get(date) ?? [];
+    const wb = wellbeingByDate.get(date) ?? null;
+    const done = daySessions.some((x) => x.finished) || dayActs.length > 0;
+
+    if (wb && isUnwellStatus(wb.status) && !done) {
+      const originalTitle =
+        r.kind === "rest"
+          ? null
+          : [
+              r.kind === "workout" ? (routine?.name ?? "Rutina") : activityLabel(r.activityType),
+              ...(r.extraActivities ?? []).map(activityLabel),
+            ].join(" + ");
+      return {
+        date,
+        planned: {
+          kind: "rest",
+          routineId: null,
+          activityType: null,
+          extraActivities: [],
+          label: null,
+          source: "wellbeing",
+          weekIndex: r.weekIndex,
+          routineName: null,
+          routineColor: null,
+        },
+        cancelledPlannedTitle: originalTitle,
+        sessions: daySessions,
+        activities: dayActs,
+        wellbeingLog: wb,
+      };
+    }
+
     return {
       date,
       planned: { ...r, routineName: routine?.name ?? null, routineColor: routine?.color ?? null },
-      sessions: sessionsByDate.get(date) ?? [],
-      activities: actsByDate.get(date) ?? [],
+      cancelledPlannedTitle: null,
+      sessions: daySessions,
+      activities: dayActs,
+      wellbeingLog: wb,
     };
   });
 }
@@ -353,11 +437,11 @@ function assembleCalendarDays(
 export async function getCalendar(userId: number, from: string, days: number): Promise<CalendarDay[]> {
   "use cache: remote";
   cacheLife("hours");
-  cacheTag(cacheTags.calendar(userId));
+  cacheTag(cacheTags.calendar(userId), cacheTags.wellbeing(userId));
   const dates = range(from, days);
   const to = dates[dates.length - 1];
   const db = await getDb();
-  const [plan, overrides, routines, sessions, acts] = await Promise.all([
+  const [plan, overrides, routines, sessions, acts, wellbeingRows] = await Promise.all([
     getActivePlan(userId),
     getOverrides(userId, from, to),
     listRoutineOptions(userId),
@@ -382,8 +466,19 @@ export async function getCalendar(userId: number, from: string, days: number): P
       })
       .from(s.activities)
       .where(and(eq(s.activities.userId, userId), gte(s.activities.date, from), lte(s.activities.date, to))),
+    db
+      .select({
+        date: s.wellbeingLogs.date,
+        status: s.wellbeingLogs.status,
+        energy: s.wellbeingLogs.energy,
+        tags: s.wellbeingLogs.tags,
+        severity: s.wellbeingLogs.severity,
+        notes: s.wellbeingLogs.notes,
+      })
+      .from(s.wellbeingLogs)
+      .where(and(eq(s.wellbeingLogs.userId, userId), gte(s.wellbeingLogs.date, from), lte(s.wellbeingLogs.date, to))),
   ]);
-  return assembleCalendarDays(dates, plan, overrides, routines, sessions, acts);
+  return assembleCalendarDays(dates, plan, overrides, routines, sessions, acts, wellbeingRows.map(toWellbeingEntry));
 }
 
 /* ───────────── Sesiones ───────────── */
@@ -691,7 +786,7 @@ export async function getCalendarAndEnergy(
 ): Promise<{ calendar: CalendarDay[]; energy: EnergyDay[] }> {
   "use cache: remote";
   cacheLife("hours");
-  cacheTag(cacheTags.calendar(userId), cacheTags.energy(userId));
+  cacheTag(cacheTags.calendar(userId), cacheTags.energy(userId), cacheTags.wellbeing(userId));
   const calDates = range(calFrom, calDays);
   const calTo = calDates[calDates.length - 1];
   const energyDates = range(energyFrom, energyDaysCount);
@@ -699,7 +794,7 @@ export async function getCalendarAndEnergy(
   const minFrom = calFrom < energyFrom ? calFrom : energyFrom;
   const maxTo = calTo > energyTo ? calTo : energyTo;
   const db = await getDb();
-  const [plan, overrides, routines, sessions, acts, intake] = await Promise.all([
+  const [plan, overrides, routines, sessions, acts, intake, wellbeingRows] = await Promise.all([
     getActivePlan(userId),
     getOverrides(userId, calFrom, calTo),
     listRoutineOptions(userId),
@@ -728,9 +823,20 @@ export async function getCalendarAndEnergy(
       .select({ date: s.intakeLogs.date, kcal: s.intakeLogs.kcal, proteinG: s.intakeLogs.proteinG })
       .from(s.intakeLogs)
       .where(and(eq(s.intakeLogs.userId, userId), gte(s.intakeLogs.date, energyFrom), lte(s.intakeLogs.date, energyTo))),
+    db
+      .select({
+        date: s.wellbeingLogs.date,
+        status: s.wellbeingLogs.status,
+        energy: s.wellbeingLogs.energy,
+        tags: s.wellbeingLogs.tags,
+        severity: s.wellbeingLogs.severity,
+        notes: s.wellbeingLogs.notes,
+      })
+      .from(s.wellbeingLogs)
+      .where(and(eq(s.wellbeingLogs.userId, userId), gte(s.wellbeingLogs.date, calFrom), lte(s.wellbeingLogs.date, calTo))),
   ]);
   return {
-    calendar: assembleCalendarDays(calDates, plan, overrides, routines, sessions, acts),
+    calendar: assembleCalendarDays(calDates, plan, overrides, routines, sessions, acts, wellbeingRows.map(toWellbeingEntry)),
     energy: assembleEnergyDays(energyDates, sessions, acts, intake),
   };
 }
@@ -962,4 +1068,48 @@ export async function getLatestOnboardingAnswers(userId: number): Promise<Onboar
     extraActivityDaysPerWeek: typeof p.extraActivityDaysPerWeek === "number" ? p.extraActivityDaysPerWeek : 0,
     extraActivityType: typeof p.extraActivityType === "string" ? p.extraActivityType : null,
   };
+}
+
+/* ───────────── Bienestar diario y salud ───────────── */
+
+export async function listAllWellbeingLogs(userId: number): Promise<WellbeingLogEntry[]> {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.wellbeing(userId));
+  const db = await getDb();
+  const rows = await db
+    .select({
+      date: s.wellbeingLogs.date,
+      status: s.wellbeingLogs.status,
+      energy: s.wellbeingLogs.energy,
+      tags: s.wellbeingLogs.tags,
+      severity: s.wellbeingLogs.severity,
+      notes: s.wellbeingLogs.notes,
+    })
+    .from(s.wellbeingLogs)
+    .where(eq(s.wellbeingLogs.userId, userId))
+    .orderBy(asc(s.wellbeingLogs.date));
+  return rows.map(toWellbeingEntry);
+}
+
+/** Fechas distintas en las que el usuario completó un entrenamiento o registró alguna actividad. */
+export async function listTrainedDates(userId: number): Promise<string[]> {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag(cacheTags.calendar(userId), cacheTags.activities(userId));
+  const db = await getDb();
+  const [sessionDates, actDates] = await Promise.all([
+    db
+      .selectDistinct({ date: s.workoutSessions.date })
+      .from(s.workoutSessions)
+      .where(and(eq(s.workoutSessions.userId, userId), isNotNull(s.workoutSessions.endedAt))),
+    db
+      .selectDistinct({ date: s.activities.date })
+      .from(s.activities)
+      .where(eq(s.activities.userId, userId)),
+  ]);
+  const unique = new Set<string>();
+  for (const r of sessionDates) unique.add(r.date);
+  for (const r of actDates) unique.add(r.date);
+  return [...unique];
 }
