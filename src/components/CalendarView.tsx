@@ -6,7 +6,7 @@ import { startWorkout, swapCalendarDays } from "@/app/actions";
 import { ActivityForm } from "@/components/ActivityForm";
 import { CloseAddActivityContext } from "@/components/AddActivityContext";
 import { dayEmoji, dayTitle, slotColor } from "@/components/DayBadge";
-import { DayOverride } from "@/components/DayOverride";
+import { DayOverridePanel, withExtraActivity } from "@/components/DayOverride";
 import { DeleteActivityButton } from "@/components/DeleteActivityButton";
 import { DeleteWorkoutButton } from "@/components/DeleteWorkoutButton";
 import type { RoutineOption } from "@/components/SlotEditor";
@@ -18,7 +18,7 @@ import { addMonths, isoWeekday, startOfMonth } from "@/lib/dates";
 import { activityEmoji, activityLabel } from "@/lib/kcal";
 import { MONTHS, WEEKDAYS, WEEKDAYS_SHORT } from "@/lib/labels";
 import { isRedirectError, withBackParams } from "@/lib/navigation";
-import { weekLetter } from "@/lib/schedule";
+import { MAX_EXTRA_ACTIVITIES, weekLetter } from "@/lib/schedule";
 import { calendarCellEmojis, dayDone, dayUnwell, doneDayEmojis, doneDayTitle } from "@/lib/week";
 import {
   isUnwellStatus,
@@ -45,6 +45,90 @@ function SwapIcon({ size = 15 }: { size?: number }) {
       className="shrink-0"
     >
       <path d="M7 16 3 12l4-4M3 12h18M17 8l4 4-4 4" />
+    </svg>
+  );
+}
+
+function EditIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.1}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function PlusIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      className="shrink-0"
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function PlayIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className="shrink-0">
+      <path d="M8 5.14v14l11-7-11-7z" />
+    </svg>
+  );
+}
+
+function CheckIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+    >
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+function ChevronRightIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0 text-muted/65"
+    >
+      <path d="m9 18 6-6-6-6" />
     </svg>
   );
 }
@@ -97,8 +181,9 @@ export function CalendarView({
 }) {
   const [selected, setSelected] = useState(initialSelected);
   const [calendarLayer, setCalendarLayer] = useState<"workout" | "wellbeing">("workout");
-  // El formulario de actividad se abre para un día concreto: al cambiar de día se cierra solo.
+  // El formulario de actividad y el editor de plan se abren para un día concreto: al cambiar de día se cierran solos.
   const [activityFormDate, setActivityFormDate] = useState<string | null>(null);
+  const [planEditor, setPlanEditor] = useState<{ date: string; mode: "edit" | "add" } | null>(null);
   const [wellbeingSheetDate, setWellbeingSheetDate] = useState<string | null>(null);
   const [movingSourceState, setMovingSource] = useState<CalendarDay | null>(initialMoveSource);
   const [pendingSwapTargetDate, setPendingSwapTargetDate] = useState<string | null>(null);
@@ -167,6 +252,12 @@ export function CalendarView({
   const showPlannedHint = sel !== null && selDone && sel.planned.kind !== "rest" && selPlannedTitle !== selTitle;
   const isCurrentMonth = month === startOfMonth(today);
   const showActivityForm = sel !== null && !movingSource && activityFormDate === sel.date;
+  const showPlanEditor = sel !== null && !movingSource && !selCancelledByIllness && planEditor?.date === sel.date;
+  const canPlanExtraActivity =
+    sel !== null &&
+    sel.date > today &&
+    !selCancelledByIllness &&
+    (sel.planned.extraActivities?.length ?? 0) < MAX_EXTRA_ACTIVITIES;
   const wellbeingSheetDay = wellbeingSheetDate
     ? (days.find((d) => d.date === wellbeingSheetDate) ?? null)
     : null;
@@ -179,6 +270,7 @@ export function CalendarView({
 
   function startMoveMode(source: CalendarDay) {
     setActivityFormDate(null);
+    setPlanEditor(null);
     setWellbeingSheetDate(null);
     setPendingSwapTargetDate(null);
     setMovingSource(source);
@@ -595,24 +687,47 @@ export function CalendarView({
       ) : (
         sel && (
           <Card className={cx("space-y-3 p-4 transition-opacity", monthPending && "animate-pulse opacity-60")}>
-            <div className="flex items-start gap-3">
-              <span className="text-3xl">{selEmoji}</span>
-              <div className="flex-1">
-                <p className="text-xs text-muted">
-                  {formatDayFull(sel.date)}
-                  {sel.planned.weekIndex !== null && sel.planned.source !== "none" && <> · Semana {weekLetter(sel.planned.weekIndex)}</>}
-                </p>
-                <h2 className="text-lg font-bold">{selTitle}</h2>
-                {selCancelledByIllness && sel.cancelledPlannedTitle && (
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <span className="text-3xl leading-none">{selEmoji}</span>
+                <div className="min-w-0 flex-1">
                   <p className="text-xs text-muted">
-                    Actividad planificada cancelada:{" "}
-                    <span className="line-through">{sel.cancelledPlannedTitle}</span>
+                    {formatDayFull(sel.date)}
+                    {sel.planned.weekIndex !== null && sel.planned.source !== "none" && <> · Semana {weekLetter(sel.planned.weekIndex)}</>}
                   </p>
-                )}
-                {showPlannedHint && <p className="text-xs text-muted">Planificado: {selPlannedTitle}</p>}
-                {sel.planned.label && <p className="text-sm text-muted">{sel.planned.label}</p>}
-                {sel.planned.source === "override" && <Pill className="mt-1">Cambiado solo este día</Pill>}
+                  <h2 className="text-lg font-bold leading-snug">{selTitle}</h2>
+                  {selCancelledByIllness && sel.cancelledPlannedTitle && (
+                    <p className="text-xs text-muted">
+                      Actividad planificada cancelada:{" "}
+                      <span className="line-through">{sel.cancelledPlannedTitle}</span>
+                    </p>
+                  )}
+                  {showPlannedHint && <p className="text-xs text-muted">Planificado: {selPlannedTitle}</p>}
+                  {sel.planned.label && <p className="text-sm text-muted">{sel.planned.label}</p>}
+                  {sel.planned.source === "override" && <Pill className="mt-1">Cambiado solo este día</Pill>}
+                </div>
               </div>
+              {!movingSource && !selCancelledByIllness && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivityFormDate(null);
+                    setWellbeingSheetDate(null);
+                    setPlanEditor(showPlanEditor && planEditor?.mode === "edit" ? null : { date: sel.date, mode: "edit" });
+                  }}
+                  aria-expanded={showPlanEditor && planEditor?.mode === "edit"}
+                  aria-label={`Editar plan del ${formatDayShort(sel.date)}`}
+                  className={cx(
+                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-[.97]",
+                    showPlanEditor && planEditor?.mode === "edit"
+                      ? "border-accent bg-accent-soft text-accent-ink"
+                      : "border-line bg-surface text-fg hover:bg-card-2",
+                  )}
+                >
+                  <EditIcon size={13} />
+                  <span>Editar</span>
+                </button>
+              )}
             </div>
             {sel.wellbeingLog && (
               <div
@@ -654,6 +769,7 @@ export function CalendarView({
                     size="sm"
                     onClick={() => {
                       setActivityFormDate(null);
+                      setPlanEditor(null);
                       setWellbeingSheetDate(sel.date);
                     }}
                   >
@@ -704,13 +820,24 @@ export function CalendarView({
                   ? "Toca otro día del calendario para intercambiarlo con este descanso."
                   : "Los días en verde están libres (descanso). Toca cualquiera para moverlo al instante, o toca otro entreno para intercambiarlos."}
               </p>
+            ) : showPlanEditor && planEditor ? (
+              <DayOverridePanel
+                key={`${sel.date}-${planEditor.mode}`}
+                date={sel.date}
+                initial={planEditor.mode === "add" ? withExtraActivity(sel.planned) : sel.planned}
+                isOverride={sel.planned.source === "override"}
+                routines={routineOptions}
+                title={planEditor.mode === "add" ? "Planificar otra actividad" : "Cambiar el plan de este día"}
+                hint="Solo afecta a este día; el resto de la semana no cambia."
+                onClose={() => setPlanEditor(null)}
+              />
             ) : (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="space-y-2.5">
                 {sel.date <= today && !selCancelledByIllness && (
                   <Button
                     type="button"
-                    size="sm"
-                    variant="secondary"
+                    variant={selDone ? "secondary" : "primary"}
+                    className="w-full"
                     disabled={startingWorkout}
                     onClick={() =>
                       startWorkoutTransition(async () => {
@@ -723,6 +850,7 @@ export function CalendarView({
                       })
                     }
                   >
+                    {sel.date === today ? <PlayIcon size={15} /> : <CheckIcon size={15} />}
                     {startingWorkout
                       ? "Abriendo..."
                       : `${sel.date === today ? "Empezar" : "Registrar"} ${
@@ -730,50 +858,120 @@ export function CalendarView({
                         }`}
                   </Button>
                 )}
-                {selCanMove && (
+                {sel.date > today && selCanMove && (
                   <Button
                     type="button"
-                    size="sm"
-                    variant={sel.date > today && sel.planned.kind !== "rest" ? "primary" : "secondary"}
+                    variant={sel.planned.kind !== "rest" ? "primary" : "secondary"}
+                    className="w-full"
                     onClick={() => startMoveMode(sel)}
                   >
-                    <SwapIcon size={14} />
+                    <SwapIcon size={15} />
                     {sel.planned.kind === "rest" ? "Intercambiar día" : "Mover a otro día"}
                   </Button>
                 )}
-                {sel.date <= today && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWellbeingSheetDate(null);
-                      setActivityFormDate(showActivityForm ? null : sel.date);
-                    }}
-                    className="cursor-pointer rounded-lg px-2 py-1 text-sm font-semibold text-accent-text hover:bg-accent-soft"
-                  >
-                    {showActivityForm ? "Cancelar" : "+ Actividad"}
-                  </button>
-                )}
-                {sel.date <= today && !sel.wellbeingLog && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActivityFormDate(null);
-                      setWellbeingSheetDate(sel.date);
-                    }}
-                    className="cursor-pointer rounded-lg px-2 py-1 text-sm font-semibold text-muted hover:bg-card-2 hover:text-fg"
-                  >
-                    ✨ Bienestar / Enfermo
-                  </button>
-                )}
-                {!selCancelledByIllness && (
-                  <DayOverride
-                    key={sel.date}
-                    date={sel.date}
-                    current={sel.planned}
-                    isOverride={sel.planned.source === "override"}
-                    routines={routineOptions}
-                    showAddActivity={sel.date > today}
-                  />
+
+                {(sel.date <= today || canPlanExtraActivity) && (
+                  <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+                    {sel.date <= today && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlanEditor(null);
+                          setWellbeingSheetDate(null);
+                          setActivityFormDate(showActivityForm ? null : sel.date);
+                        }}
+                        aria-expanded={showActivityForm}
+                        className={cx(
+                          "flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition active:bg-card-2",
+                          showActivityForm ? "bg-accent-soft/60" : "hover:bg-card-2/70",
+                        )}
+                      >
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
+                          <PlusIcon size={16} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold leading-tight text-fg">
+                            {showActivityForm ? "Cancelar actividad" : "Añadir actividad extra"}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs leading-tight text-muted">
+                            {showActivityForm ? "Cerrar el formulario de registro" : "Caminar, pádel, elíptica, bici…"}
+                          </span>
+                        </span>
+                        <ChevronRightIcon size={16} />
+                      </button>
+                    )}
+
+                    {sel.date <= today && !sel.wellbeingLog && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlanEditor(null);
+                          setActivityFormDate(null);
+                          setWellbeingSheetDate(sel.date);
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition hover:bg-card-2/70 active:bg-card-2"
+                      >
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-warn-soft text-base">
+                          ✨
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold leading-tight text-fg">
+                            Registrar bienestar o baja
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs leading-tight text-muted">
+                            Energía, molestias o enfermo
+                          </span>
+                        </span>
+                        <ChevronRightIcon size={16} />
+                      </button>
+                    )}
+
+                    {sel.date <= today && selCanMove && (
+                      <button
+                        type="button"
+                        onClick={() => startMoveMode(sel)}
+                        className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition hover:bg-card-2/70 active:bg-card-2"
+                      >
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-mint text-mint-ink">
+                          <SwapIcon size={15} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold leading-tight text-fg">
+                            {sel.planned.kind === "rest" ? "Intercambiar día" : "Mover a otro día"}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs leading-tight text-muted">
+                            Intercambiar en el calendario
+                          </span>
+                        </span>
+                        <ChevronRightIcon size={16} />
+                      </button>
+                    )}
+
+                    {canPlanExtraActivity && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActivityFormDate(null);
+                          setWellbeingSheetDate(null);
+                          setPlanEditor({ date: sel.date, mode: "add" });
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition hover:bg-card-2/70 active:bg-card-2"
+                      >
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
+                          <PlusIcon size={16} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold leading-tight text-fg">
+                            {sel.planned.kind === "rest" ? "Planificar actividad" : "Planificar otra actividad"}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs leading-tight text-muted">
+                            Añadir cardio o deporte extra
+                          </span>
+                        </span>
+                        <ChevronRightIcon size={16} />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
