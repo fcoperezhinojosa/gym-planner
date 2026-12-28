@@ -65,6 +65,11 @@ import {
   updateNativeRestTimer,
   writeRestTimerState,
 } from "@/lib/native-rest-timer";
+import {
+  clearRoutineSaved,
+  markRoutineSaved,
+  routineSaveStateFromFinish,
+} from "@/lib/routine-save-state";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExerciseNotesField } from "./ExerciseNotesField";
 import { ExercisePicker } from "./ExercisePicker";
@@ -86,7 +91,7 @@ type Prev = Record<string, { date: string; sets: { reps: number; weightKg: numbe
  * si se pidió terminar sin conexión, el cierre del entreno.
  * Lanza si no hay red (la cola se conserva para reintentar).
  */
-async function syncSession(sessionId: number, exerciseIds: number[]) {
+async function syncSession(sessionId: number, exerciseIds: number[], hasRoutine: boolean) {
   for (const id of exerciseIds) {
     const p = pendingSets(id);
     if (p) {
@@ -112,7 +117,11 @@ async function syncSession(sessionId: number, exerciseIds: number[]) {
   }
   const f = pendingFinish(sessionId);
   if (f) {
-    await finishWorkout(sessionId, f);
+    const res = await finishWorkout(sessionId, f);
+    if (res.ok) {
+      const saved = routineSaveStateFromFinish(f, hasRoutine);
+      if (saved) markRoutineSaved(sessionId, saved);
+    }
     clearFinish(sessionId);
     clearPauseState(sessionId);
   }
@@ -228,11 +237,12 @@ export function SessionRunner({
   const exerciseIds = session.exercises.map((e) => e.id);
   const idsKey = exerciseIds.join(",");
 
+  const hasRoutine = session.routineId !== null;
   // Al montar en cliente, recuperar estado de pausa, descanso activo y cola pendiente.
   useEffect(() => {
     const run = () => {
       if (!navigator.onLine) return;
-      syncSession(session.id, idsKey ? idsKey.split(",").map(Number) : []).catch(() => {});
+      syncSession(session.id, idsKey ? idsKey.split(",").map(Number) : [], hasRoutine).catch(() => {});
     };
     if (finished) {
       clearFinish(session.id);
@@ -355,7 +365,7 @@ export function SessionRunner({
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", run);
     };
-  }, [finished, session.id, idsKey]);
+  }, [finished, session.id, idsKey, hasRoutine]);
 
   const isPaused = pauseState.pausedAt !== null;
   const restRef = useRef<number | null>(null);
@@ -451,6 +461,7 @@ export function SessionRunner({
     // Cancelar cualquier autoguardado pendiente para no disparar saveSessionSets tras borrar.
     for (const cancel of cancelSavesRef.current.values()) cancel();
     clearFinish(session.id);
+    clearRoutineSaved(session.id);
     clearPauseState(session.id);
     clearRestTimerState(session.id);
     nativeRestActiveRef.current = false;
@@ -481,6 +492,7 @@ export function SessionRunner({
     start(async () => {
       try {
         await removeSessionExercise(target.id);
+        if (finished) clearRoutineSaved(session.id);
         setLocalProgress((cur) => {
           const next = { ...cur };
           delete next[target.id];
@@ -693,7 +705,13 @@ export function SessionRunner({
             previous={previous[ex.exerciseId]}
             registerCancel={registerCancel}
             onSelect={() => setActiveId(ex.id)}
+            onNotesEdited={() => {
+              if (finished) clearRoutineSaved(session.id);
+            }}
             onSets={(sets, fromUser) => {
+              if (fromUser && finished) {
+                clearRoutineSaved(session.id);
+              }
               const nextP = progressOf(sets);
               const prevList = session.exercises.map((e) => getProgress(e));
               const nextList = session.exercises.map((e) => (e.id === ex.id ? nextP : getProgress(e)));
@@ -847,6 +865,7 @@ export function SessionRunner({
             start(async () => {
               try {
                 await addExercisesToSession(session.id, ids);
+                if (finished) clearRoutineSaved(session.id);
                 hasCelebratedRef.current = false;
                 isCompleteRef.current = false;
                 setPicker(false);
@@ -880,7 +899,7 @@ export function SessionRunner({
       {finishing && (
         <FinishWorkoutDialog
           sessionId={session.id}
-          sync={() => syncSession(session.id, exerciseIds)}
+          sync={() => syncSession(session.id, exerciseIds, hasRoutine)}
           onQueued={() => {
             setQueuedFinish(true);
             setFinishing(false);
@@ -939,6 +958,7 @@ function SessionExerciseCard({
   previous,
   registerCancel,
   onSelect,
+  onNotesEdited,
   onSets,
   onCompleteSet,
   onRemove,
@@ -954,6 +974,7 @@ function SessionExerciseCard({
   previous?: { date: string; sets: { reps: number; weightKg: number }[] };
   registerCancel: (seId: number, cancel: () => void) => () => void;
   onSelect: () => void;
+  onNotesEdited: () => void;
   onSets: (sets: EditableSet[], fromUser: boolean) => void;
   onCompleteSet: (setIndex: number, totalSets: number) => void;
   onRemove: () => void;
@@ -1125,6 +1146,7 @@ function SessionExerciseCard({
           setNotes(next);
           queueExerciseNotes(ex.id, next);
           scheduleNotes(next);
+          onNotesEdited();
         }}
       />
 

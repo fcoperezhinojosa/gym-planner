@@ -1,20 +1,27 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { createRoutineFromSession, updateRoutineFromSession } from "@/app/actions";
+import { markRoutineSaved, readRoutineSaved, subscribeRoutineSaveState } from "@/lib/routine-save-state";
 import { toast } from "./Toast";
 import { Button, Card, input } from "./ui";
+
+const getServerSnapshot = () => null;
 
 export function SaveRoutinePanel({ sessionId, routineName, hasChanges }: { sessionId: number; routineName: string; hasChanges: boolean }) {
   const [mode, setMode] = useState<"idle" | "new">("idle");
   const [newName, setNewName] = useState(`${routineName} v2`);
-  const [done, setDone] = useState<"updated" | "created" | null>(null);
   const [pending, start] = useTransition();
+  const saved = useSyncExternalStore(
+    subscribeRoutineSaveState,
+    () => readRoutineSaved(sessionId),
+    getServerSnapshot,
+  );
 
-  if (done) {
+  if (saved) {
     return (
       <Card className="p-4 text-sm text-good">
-        {done === "updated" ? `Rutina "${routineName}" actualizada ✓` : `Nueva rutina "${newName}" creada ✓`}
+        {saved.status === "updated" ? `Rutina "${routineName}" actualizada ✓` : `Nueva rutina "${saved.routineName}" creada ✓`}
       </Card>
     );
   }
@@ -35,7 +42,7 @@ export function SaveRoutinePanel({ sessionId, routineName, hasChanges }: { sessi
               start(async () => {
                 try {
                   await updateRoutineFromSession(sessionId);
-                  setDone("updated");
+                  markRoutineSaved(sessionId, { status: "updated" });
                   toast(`Rutina "${routineName}" actualizada`);
                 } catch {
                   toast("No se pudo actualizar la rutina", "danger");
@@ -74,9 +81,11 @@ export function SaveRoutinePanel({ sessionId, routineName, hasChanges }: { sessi
               onClick={() =>
                 start(async () => {
                   try {
-                    await createRoutineFromSession(sessionId, newName);
-                    setDone("created");
-                    toast(`Nueva rutina "${newName.trim()}" creada`);
+                    const trimmed = newName.trim();
+                    await createRoutineFromSession(sessionId, trimmed);
+                    markRoutineSaved(sessionId, { status: "created", routineName: trimmed });
+                    setMode("idle");
+                    toast(`Nueva rutina "${trimmed}" creada`);
                   } catch {
                     toast("No se pudo crear la rutina", "danger");
                   }
