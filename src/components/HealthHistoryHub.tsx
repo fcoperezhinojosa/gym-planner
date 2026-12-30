@@ -177,11 +177,13 @@ export function HealthHistoryHub({
   const [scaleDraft, setScaleDraft] = useState<ScaleDraft>(() => emptyScaleDraft(today));
   const [scaleAiText, setScaleAiText] = useState("");
   const [scaleExtracting, setScaleExtracting] = useState(false);
+  const [showScaleForm, setShowScaleForm] = useState(!aiConnected);
 
   // Analíticas state
   const [labDraft, setLabDraft] = useState<LabDraft>(() => emptyLabDraft(today));
   const [labAiText, setLabAiText] = useState("");
   const [labExtracting, setLabExtracting] = useState(false);
+  const [showLabForm, setShowLabForm] = useState(!aiConnected);
   const [expandedLabId, setExpandedLabId] = useState<number | null>(labResults[0]?.id ?? null);
 
   // Protocolos state
@@ -195,7 +197,7 @@ export function HealthHistoryHub({
   }
 
   /* ───────────── Extracción IA (Báscula) ───────────── */
-  async function extractScale(file?: File | null) {
+  async function extractScale(file?: File | null, autoSave = false) {
     if (!file && !scaleAiText.trim()) {
       showMsg("error", "Sube una captura de la báscula o pega el texto primero.");
       return;
@@ -222,7 +224,7 @@ export function HealthHistoryHub({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "No se pudieron extraer los datos");
       const d = json.data ?? {};
-      setScaleDraft({
+      const nextDraft: ScaleDraft = {
         date: d.date || scaleDraft.date || today,
         weightKg: numStr(d.weightKg),
         bodyFatPct: numStr(d.bodyFatPct),
@@ -239,9 +241,43 @@ export function HealthHistoryHub({
         extraMetrics: d.extraMetrics && typeof d.extraMetrics === "object" ? d.extraMetrics : {},
         source: d.source || "ai_photo",
         notes: d.notes ?? "",
-      });
-      setScaleAiText("");
-      showMsg("ok", "Datos extraídos. Revisa los campos y pulsa Guardar.");
+      };
+
+      if (autoSave) {
+        const saved = await saveBodyCompositionLog({
+          date: nextDraft.date,
+          weightKg: nextDraft.weightKg,
+          bodyFatPct: nextDraft.bodyFatPct,
+          bodyWaterPct: nextDraft.bodyWaterPct,
+          muscleMassKg: nextDraft.muscleMassKg,
+          musclePct: nextDraft.musclePct,
+          visceralFat: nextDraft.visceralFat,
+          proteinPct: nextDraft.proteinPct,
+          boneMassKg: nextDraft.boneMassKg,
+          bmrKcal: nextDraft.bmrKcal,
+          metabolicAge: nextDraft.metabolicAge,
+          bmi: nextDraft.bmi,
+          subcutaneousFatPct: nextDraft.subcutaneousFatPct,
+          extraMetrics: nextDraft.extraMetrics,
+          source: nextDraft.source,
+          notes: nextDraft.notes,
+        });
+        if (!saved.ok) {
+          setScaleDraft(nextDraft);
+          setShowScaleForm(true);
+          throw new Error(saved.error);
+        }
+        setScaleDraft(emptyScaleDraft(today));
+        setScaleAiText("");
+        setShowScaleForm(false);
+        showMsg("ok", `Lectura del ${nextDraft.date} extraída y guardada automáticamente ✓`);
+        router.refresh();
+      } else {
+        setScaleDraft(nextDraft);
+        setScaleAiText("");
+        setShowScaleForm(true);
+        showMsg("ok", "Todos los campos rellenados automáticamente. Revisa y pulsa Guardar.");
+      }
     } catch (err) {
       showMsg("error", err instanceof Error ? err.message : "Error al extraer datos");
     } finally {
@@ -276,12 +312,14 @@ export function HealthHistoryHub({
         return;
       }
       setScaleDraft(emptyScaleDraft(today));
+      if (aiConnected) setShowScaleForm(false);
       showMsg("ok", "Lectura de báscula guardada y sincronizada con tu historial.");
       router.refresh();
     });
   }
 
   function loadScaleIntoForm(row: BodyCompositionRow) {
+    setShowScaleForm(true);
     setScaleDraft({
       date: row.date,
       weightKg: numStr(row.weightKg),
@@ -304,7 +342,7 @@ export function HealthHistoryHub({
   }
 
   /* ───────────── Extracción IA (Analíticas) ───────────── */
-  async function extractLab(file?: File | null) {
+  async function extractLab(file?: File | null, autoSave = false) {
     if (!file && !labAiText.trim()) {
       showMsg("error", "Sube un PDF/foto de la analítica o pega el texto primero.");
       return;
@@ -331,30 +369,56 @@ export function HealthHistoryHub({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "No se pudo leer la analítica");
       const d = json.data ?? {};
-      const markers: LabMarkerDraft[] = Array.isArray(d.markers)
-        ? d.markers.map((m: LabMarkerEntry) => ({
-            name: m.name ?? "",
-            value: numStr(m.value),
-            unit: m.unit ?? "",
-            refMin: numStr(m.refMin),
-            refMax: numStr(m.refMax),
-            refText: m.refText ?? "",
-            status: m.status ?? "unknown",
-            category: m.category ?? "",
-          }))
-        : [];
-      setLabDraft({
+      const rawMarkers: LabMarkerEntry[] = Array.isArray(d.markers) ? d.markers : [];
+      const markers: LabMarkerDraft[] = rawMarkers.map((m) => ({
+        name: m.name ?? "",
+        value: numStr(m.value),
+        unit: m.unit ?? "",
+        refMin: numStr(m.refMin),
+        refMax: numStr(m.refMax),
+        refText: m.refText ?? "",
+        status: m.status ?? "unknown",
+        category: m.category ?? "",
+      }));
+      const nextDraft: LabDraft = {
         id: null,
         date: d.date || labDraft.date || today,
         title: d.title || "Analítica",
         labName: d.labName ?? "",
         summary: d.summary ?? "",
-        notes: labDraft.notes,
+        notes: d.notes ?? labDraft.notes ?? "",
         source: d.source || "ai_document",
         markers,
-      });
-      setLabAiText("");
-      showMsg("ok", `Extraídos ${markers.length} marcadores. Revisa y pulsa Guardar analítica.`);
+      };
+
+      if (autoSave) {
+        const saved = await saveLabResult({
+          id: null,
+          date: nextDraft.date,
+          title: nextDraft.title,
+          labName: nextDraft.labName,
+          summary: nextDraft.summary,
+          notes: nextDraft.notes,
+          source: nextDraft.source,
+          markers: rawMarkers,
+        });
+        if (!saved.ok) {
+          setLabDraft(nextDraft);
+          setShowLabForm(true);
+          throw new Error(saved.error);
+        }
+        setLabDraft(emptyLabDraft(today));
+        setLabAiText("");
+        setShowLabForm(false);
+        setExpandedLabId(saved.id);
+        showMsg("ok", `Analítica "${nextDraft.title}" guardada automáticamente con ${rawMarkers.length} marcadores ✓`);
+        router.refresh();
+      } else {
+        setLabDraft(nextDraft);
+        setLabAiText("");
+        setShowLabForm(true);
+        showMsg("ok", `Rellenado automáticamente (${markers.length} marcadores, fecha, centro y notas). Revisa y pulsa Guardar.`);
+      }
     } catch (err) {
       showMsg("error", err instanceof Error ? err.message : "Error al extraer analítica");
     } finally {
@@ -433,6 +497,7 @@ export function HealthHistoryHub({
         return;
       }
       setLabDraft(emptyLabDraft(today));
+      if (aiConnected) setShowLabForm(false);
       setExpandedLabId(res.id);
       showMsg("ok", "Analítica guardada. El Coach IA ya puede cruzar estos valores.");
       router.refresh();
@@ -440,6 +505,7 @@ export function HealthHistoryHub({
   }
 
   function loadLabIntoForm(row: LabResultRow) {
+    setShowLabForm(true);
     setLabDraft({
       id: row.id,
       date: row.date,
@@ -567,7 +633,7 @@ export function HealthHistoryHub({
             </div>
 
             {aiConnected ? (
-              <div className="space-y-2.5 rounded-xl border border-line bg-card-2/60 p-3">
+              <div className="space-y-3 rounded-xl border border-line bg-card-2/60 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-fg transition hover:brightness-110">
                     <span>{scaleExtracting ? "Leyendo captura…" : "📷 Subir captura o PDF"}</span>
@@ -579,27 +645,34 @@ export function HealthHistoryHub({
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         e.target.value = "";
-                        if (file) void extractScale(file);
+                        if (file) void extractScale(file, false);
                       }}
                     />
                   </label>
-                  <span className="text-xs text-muted">o pega el texto copiado de la app:</span>
+                  <span className="text-xs text-muted">o pega el texto de tu báscula y Gemini rellena todo:</span>
                 </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={scaleAiText}
-                    onChange={(e) => setScaleAiText(e.target.value)}
-                    placeholder="Ej. Peso 76.4 kg, grasa 16.8%, agua 59.2%, músculo 60.1 kg, visceral 7…"
-                    className={input}
-                  />
+                <textarea
+                  rows={2}
+                  value={scaleAiText}
+                  onChange={(e) => setScaleAiText(e.target.value)}
+                  placeholder="Ej. Peso 76.4 kg, grasa 16.8%, agua 59.2%, músculo 60.1 kg, visceral 7…"
+                  className={cx(input, "h-auto py-2")}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    disabled={scaleExtracting || !scaleAiText.trim()}
+                    onClick={() => void extractScale(null, true)}
+                  >
+                    {scaleExtracting ? "Extrayendo y guardando…" : "⚡ Extraer y guardar"}
+                  </Button>
                   <Button
                     type="button"
                     variant="secondary"
                     disabled={scaleExtracting || !scaleAiText.trim()}
-                    onClick={() => void extractScale(null)}
+                    onClick={() => void extractScale(null, false)}
                   >
-                    {scaleExtracting ? "…" : "Extraer"}
+                    ✨ Rellenar para revisar
                   </Button>
                 </div>
               </div>
@@ -613,6 +686,17 @@ export function HealthHistoryHub({
               </p>
             )}
 
+            {aiConnected && (
+              <button
+                type="button"
+                onClick={() => setShowScaleForm((v) => !v)}
+                className="cursor-pointer text-xs font-medium text-muted underline decoration-line underline-offset-2 hover:text-fg"
+              >
+                {showScaleForm ? "Ocultar formulario manual" : "O rellenar / editar los campos manualmente"}
+              </button>
+            )}
+
+            {showScaleForm && (
             <form onSubmit={handleSaveScale} className="space-y-3">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div>
@@ -810,6 +894,7 @@ export function HealthHistoryHub({
                 </Button>
               </div>
             </form>
+            )}
           </Card>
 
           <div className="space-y-2">
@@ -890,7 +975,7 @@ export function HealthHistoryHub({
             </div>
 
             {aiConnected ? (
-              <div className="space-y-2.5 rounded-xl border border-line bg-card-2/60 p-3">
+              <div className="space-y-3 rounded-xl border border-line bg-card-2/60 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-fg transition hover:brightness-110">
                     <span>{labExtracting ? "Analizando documento…" : "📄 Subir PDF o foto"}</span>
@@ -902,28 +987,36 @@ export function HealthHistoryHub({
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         e.target.value = "";
-                        if (file) void extractLab(file);
+                        if (file) void extractLab(file, false);
                       }}
                     />
                   </label>
-                  <span className="text-xs text-muted">o pega los resultados en texto:</span>
+                  <span className="text-xs text-muted">o pega el informe completo y Gemini rellena fecha, centro, marcadores y notas:</span>
                 </div>
                 <textarea
-                  rows={3}
+                  rows={4}
                   value={labAiText}
                   onChange={(e) => setLabAiText(e.target.value)}
-                  placeholder="Ej. Vitamina D 24 ng/mL (ref 30-100), Creatinina 1.18 mg/dL (0.7-1.2), Ferritina 85 ng/mL, Colesterol LDL 112 mg/dL…"
+                  placeholder="Pega aquí tu analítica o resumen completo (tablas, valores, conclusiones, contexto…) y pulsa el botón de abajo."
                   className={cx(input, "h-auto py-2")}
                 />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={labExtracting || !labAiText.trim()}
-                  onClick={() => void extractLab(null)}
-                >
-                  {labExtracting ? "Extrayendo…" : "Extraer marcadores con Gemini"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    disabled={labExtracting || !labAiText.trim()}
+                    onClick={() => void extractLab(null, true)}
+                  >
+                    {labExtracting ? "Extrayendo y guardando…" : "⚡ Extraer y guardar"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={labExtracting || !labAiText.trim()}
+                    onClick={() => void extractLab(null, false)}
+                  >
+                    ✨ Rellenar para revisar
+                  </Button>
+                </div>
               </div>
             ) : (
               <p className="rounded-xl border border-line bg-card-2/60 px-3 py-2 text-xs text-muted">
@@ -935,6 +1028,17 @@ export function HealthHistoryHub({
               </p>
             )}
 
+            {aiConnected && (
+              <button
+                type="button"
+                onClick={() => setShowLabForm((v) => !v)}
+                className="cursor-pointer text-xs font-medium text-muted underline decoration-line underline-offset-2 hover:text-fg"
+              >
+                {showLabForm ? "Ocultar formulario manual" : "O rellenar / editar los campos manualmente"}
+              </button>
+            )}
+
+            {showLabForm && (
             <form onSubmit={handleSaveLab} className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
@@ -1041,23 +1145,23 @@ export function HealthHistoryHub({
 
               <div>
                 <label className={label}>Resumen (opcional)</label>
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   placeholder="Ej. Vitamina D ligeramente baja; perfil lipídico y renal bien"
                   value={labDraft.summary}
                   onChange={(e) => setLabDraft({ ...labDraft, summary: e.target.value })}
-                  className={input}
+                  className={cx(input, "h-auto py-2")}
                 />
               </div>
 
               <div>
                 <label className={label}>Contexto / notas (opcional)</label>
-                <input
-                  type="text"
+                <textarea
+                  rows={3}
                   placeholder="Ej. En ayunas de 12h, semana con creatina 5g/día y entreno fuerte el día previo"
                   value={labDraft.notes}
                   onChange={(e) => setLabDraft({ ...labDraft, notes: e.target.value })}
-                  className={input}
+                  className={cx(input, "h-auto py-2")}
                 />
               </div>
 
@@ -1070,6 +1174,7 @@ export function HealthHistoryHub({
                 </Button>
               </div>
             </form>
+            )}
           </Card>
 
           <div className="space-y-2">

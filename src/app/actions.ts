@@ -1861,8 +1861,8 @@ export async function saveLabResult(
   if (!title) return { ok: false, error: "Pon un título para la analítica (ej. Analítica general)" };
 
   const markers = sanitizeLabMarkers(input.markers);
-  const summary = stripNul(input.summary ?? "").trim().slice(0, 1000) || null;
-  const notes = stripNul(input.notes ?? "").trim().slice(0, 1000) || null;
+  const summary = stripNul(input.summary ?? "").trim().slice(0, 1500) || null;
+  const notes = stripNul(input.notes ?? "").trim().slice(0, 2500) || null;
   const labName = stripNul(input.labName ?? "").trim().slice(0, 100) || null;
   if (markers.length === 0 && !summary && !notes) {
     return { ok: false, error: "Añade al menos un marcador o un resumen de la analítica" };
