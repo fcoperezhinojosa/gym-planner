@@ -25,6 +25,7 @@
   --series-2: #10b981;
   --grid: #e6eaf5;
   /* Paleta Pastel Editorial de la pantalla Hoy (Hielo · Lila · Salvia) */
+  --hoy-ring-shadow: 0 22px 46px -12px rgba(16, 26, 61, 0.42), 0 10px 24px -8px rgba(47, 85, 244, 0.28);
   --hoy-week-bg: #edf2ff;
   --hoy-week-border: #d7e2ff;
   --hoy-week-sub: #435385;
@@ -79,6 +80,7 @@
     --series-1: #6c8bff;
     --series-2: #34d399;
     --grid: #262e4d;
+    --hoy-ring-shadow: 0 22px 50px -10px rgba(47, 85, 244, 0.44), 0 8px 24px -6px rgba(108, 139, 255, 0.22);
     --hoy-week-bg: #141d38;
     --hoy-week-border: #263666;
     --hoy-week-sub: #9eb0e0;
@@ -133,6 +135,7 @@
   --series-1: #6c8bff;
   --series-2: #34d399;
   --grid: #262e4d;
+  --hoy-ring-shadow: 0 22px 50px -10px rgba(47, 85, 244, 0.44), 0 8px 24px -6px rgba(108, 139, 255, 0.22);
   --hoy-week-bg: #141d38;
   --hoy-week-border: #263666;
   --hoy-week-sub: #9eb0e0;

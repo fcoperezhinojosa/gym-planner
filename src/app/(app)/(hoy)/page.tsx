@@ -103,6 +103,7 @@ function DayRing({
   const seg = RING_C / n - gap;
   return (
     <div className={cx("relative mx-auto mb-0! shrink-0", sizeClass)}>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-[12%] rounded-full [box-shadow:var(--hoy-ring-shadow)]" />
       <svg role="img" aria-label={label} viewBox="0 0 300 300" fill="none" className="absolute inset-0 h-full w-full">
         <circle cx="150" cy="150" r="114" fill="var(--navy)" />
         {(segments.length ? segments : [{ color: "var(--card-2)" }]).map((sg, i) => (
@@ -187,7 +188,7 @@ export default function TodayPage() {
       <div
         aria-hidden="true"
         className="pointer-events-none absolute left-1/2 top-[195px] -z-10 h-[440px] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-full md:top-[250px] md:h-[520px] md:w-[520px]"
-        style={{ background: "radial-gradient(circle, rgba(47,85,244,0.12) 0%, rgba(47,85,244,0.06) 40%, rgba(47,85,244,0) 65%)" }}
+        style={{ background: "radial-gradient(circle, rgba(47,85,244,0.18) 0%, rgba(47,85,244,0.08) 40%, rgba(47,85,244,0) 68%)" }}
       />
       <Suspense fallback={<TodayLoading />}>
         <TodayContent />
