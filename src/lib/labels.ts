@@ -82,5 +82,6 @@ export const EXERCISES_PAGE_SIZE = 60;
 
 export function exerciseImage(path: string | undefined) {
   if (!path) return null;
-  return path.startsWith("http") ? path : IMAGE_BASE + path;
+  // Las del modelo 3D son propias ("/exercises-3d/…"); las fotos son rutas relativas al CDN.
+  return path.startsWith("http") || path.startsWith("/") ? path : IMAGE_BASE + path;
 }

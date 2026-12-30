@@ -153,7 +153,7 @@ export function ExercisesCatalog({ initial, total }: { initial: ExerciseLite[]; 
         </div>
       )}
       <p className="text-center text-xs text-muted">
-        Catálogo e imágenes: <a className="underline" href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noreferrer">free-exercise-db</a> (dominio público).
+        Demostraciones 3D: <a className="underline" href="https://github.com/cihataykas/talktofit-3d-exercises" target="_blank" rel="noreferrer">TalktoFit 3D Exercises</a> (<a className="underline" href="/licenses/talktofit-3d-exercises.txt" target="_blank" rel="noreferrer">licencia MIT</a>). Catálogo y fotos: <a className="underline" href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noreferrer">free-exercise-db</a> (dominio público).
       </p>
     </div>
   );

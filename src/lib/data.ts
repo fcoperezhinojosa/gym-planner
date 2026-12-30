@@ -6,6 +6,7 @@ import { cacheTags } from "./cache-tags";
 import { resolveDay, type DaySlot, type DayKind } from "./schedule";
 import { range } from "./dates";
 import type { EnergyDay } from "./energy";
+import { exerciseVisuals } from "./exercise-demos";
 import { activityLabel } from "./kcal";
 import {
   isUnwellStatus,
@@ -42,7 +43,7 @@ const toExerciseLite = (r: ExerciseLiteRow): ExerciseLite => ({
   primaryMuscle: r.primaryMuscle,
   equipment: r.equipment,
   category: r.category,
-  image: r.images[0] ?? null,
+  image: exerciseVisuals(r.id, r.images).image,
 });
 
 const exerciseLiteColumns = {
@@ -207,8 +208,7 @@ export async function getRoutine(userId: number, routineId: number) {
         nameEs: info?.nameEs ?? null,
         primaryMuscle: info?.primaryMuscle ?? "",
         equipment: info?.equipment ?? "other",
-        images: info?.images ?? [],
-        image: info?.images[0] ?? null,
+        ...exerciseVisuals(row.ex.exerciseId, info?.images ?? []),
         sets: [],
       };
       exercisesMap.set(exId, ex);
@@ -581,8 +581,7 @@ export async function getSessionDetail(userId: number, sessionId: number) {
         nameEs: info?.nameEs ?? null,
         primaryMuscle: info?.primaryMuscle ?? "",
         equipment: info?.equipment ?? "other",
-        images: info?.images ?? [],
-        image: info?.images[0] ?? null,
+        ...exerciseVisuals(row.ex.exerciseId, info?.images ?? []),
         sets: [],
       };
       exercisesMap.set(exId, ex);

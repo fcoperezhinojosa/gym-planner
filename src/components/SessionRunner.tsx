@@ -1045,7 +1045,8 @@ function SessionExerciseCard({
   const done = progress.done;
   const total = progress.total;
   const allDone = total > 0 && done === total;
-  const src = exerciseImage(ex.image ?? undefined);
+  // Las demostraciones 3D traen dos posturas (inicio y final) que se ven mejor juntas.
+  const stills = ex.image?.startsWith("/") ? ex.images : ex.image ? [ex.image] : [];
   const detailHref = withBackParams(
     `/ejercicios/${encodeURIComponent(ex.exerciseId)}`,
     `/sesion/${sessionId}?ex=${ex.id}`,
@@ -1098,8 +1099,10 @@ function SessionExerciseCard({
         aria-label={`Cómo se hace ${ex.name}`}
         className="relative flex h-44 items-center justify-center overflow-hidden rounded-3xl bg-white"
       >
-        {src ? (
-          <img src={src} alt="" className="h-full w-full object-contain" />
+        {stills.length > 0 ? (
+          stills.map((still) => (
+            <img key={still} src={exerciseImage(still)!} alt="" className={cx("h-full object-contain", stills.length > 1 ? "w-1/2" : "w-full")} />
+          ))
         ) : (
           <ExerciseThumb image={null} muscle={ex.primaryMuscle} className="h-20 w-20" />
         )}

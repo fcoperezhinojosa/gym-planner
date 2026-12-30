@@ -3,10 +3,12 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
 import { ProgressChart } from "@/components/Charts";
+import { Exercise3DPlayer } from "@/components/Exercise3DPlayer";
 import { Card, PageHeader, Pill, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { exerciseHistory, getExercise } from "@/lib/data";
 import { formatShort } from "@/lib/dates";
+import { exerciseDemo } from "@/lib/exercise-demos";
 import { CATEGORIES, equipmentLabel, exerciseImage, muscleLabel } from "@/lib/labels";
 import { safeBackHref, safeBackLabel } from "@/lib/navigation";
 import { epley1RM } from "@/lib/stats";
@@ -26,6 +28,7 @@ async function ExerciseContent({ params, searchParams }: Pick<PageProps<"/ejerci
   const [user, { id }, sp] = await Promise.all([requireUser(), params, searchParams]);
   const ex = await getExercise(decodeURIComponent(id));
   if (!ex || (ex.ownerId !== null && ex.ownerId !== user.id)) notFound();
+  const demo = exerciseDemo(ex.id);
   const history = await exerciseHistory(user.id, ex.id);
   const backHref = safeBackHref(sp.from, "/ejercicios");
   const backLabel = safeBackLabel(sp.label, "Ejercicios");
@@ -48,7 +51,9 @@ async function ExerciseContent({ params, searchParams }: Pick<PageProps<"/ejerci
     <div className="space-y-4">
       <BackLink href={backHref} label={backLabel} />
       <PageHeader title={ex.nameEs ?? ex.name} subtitle={`${muscleLabel(ex.primaryMuscle)} · ${equipmentLabel(ex.equipment)}`} />
-      {ex.images.length > 0 && (
+      {demo ? (
+        <Exercise3DPlayer demo={demo} name={ex.nameEs ?? ex.name} initialSex={user.sex === "female" ? "female" : "male"} />
+      ) : ex.images.length > 0 && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {ex.images.slice(0, 2).map((img) => (
             <img key={img} src={exerciseImage(img)!} alt={ex.name} className="aspect-[4/3] w-full rounded-2xl bg-white object-cover" />

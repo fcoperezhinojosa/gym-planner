@@ -126,6 +126,8 @@ El service worker solo se registra en producción (`npm run build && npm start`)
 | `src/app/actions.ts` | Server Actions (todas comprueban que los datos son del usuario) |
 | `src/app/(app)/…` | Pantallas: Hoy, Calendario, Plan, Rutinas, Ejercicios, Sesión, Actividades, Analítica, Perfil |
 | `data/exercises.json` | Catálogo de [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (dominio público) |
+| `data/exercises-3d.json` | Qué animación 3D de [TalktoFit 3D Exercises](https://github.com/cihataykas/talktofit-3d-exercises) v2.0.0 (MIT) usa cada ejercicio; los que no están conservan su foto. Cada animación necesita sus dos imágenes en `public/exercises-3d/` |
+| `src/vendor/talktofit-player/` | Reproductor 3D de TalktoFit (MIT). Avisos de licencia en `public/licenses/` |
 | `data/exercises-es.json` | Nombres de los ejercicios en español (id → nombre); se cargan en `name_es` |
 | `src/lib/api-*.ts`, `src/app/api/` | API REST, servidor MCP y tokens para IAs |
 | `src/lib/offline-queue.ts` | Cola local de series y cierre de entreno sin conexión |
