@@ -70,6 +70,7 @@ export function MealsTracker({
   const [draft, setDraft] = useState<DraftMeal | null>(null);
   const [pending, start] = useTransition();
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const galleryRef = useRef<HTMLInputElement | null>(null);
 
   // Manual state
   const [manualTitle, setManualTitle] = useState("");
@@ -288,6 +289,18 @@ export function MealsTracker({
               ref={fileRef}
               type="file"
               accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                void handleFileSelected(f);
+              }}
+            />
+            <input
+              ref={galleryRef}
+              type="file"
+              accept="image/*"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -315,14 +328,24 @@ export function MealsTracker({
               onClick={() => fileRef.current?.click()}
               className="flex h-14 w-full cursor-pointer items-center justify-between rounded-full bg-accent pl-5 pr-2 text-base font-bold text-accent-fg transition hover:brightness-110 active:scale-[.99] disabled:opacity-60"
             >
-              <span>{analyzing ? "Analizando plato con Gemini…" : "Hacer foto o subir captura"}</span>
+              <span>{analyzing ? "Analizando plato con Gemini…" : "Hacer foto del plato"}</span>
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-lg text-accent">
                 📸
               </span>
             </button>
-            <p className="text-center text-[11px] text-muted">
-              Sirve para platos servidos y para etiquetas nutricionales. La foto se analiza en memoria y no se guarda en el servidor.
-            </p>
+            <div className="flex flex-col items-center gap-1 text-center text-[11px] text-muted">
+              <p>
+                Abre la cámara directamente. La foto solo se envía a Gemini para estimar macros y no se guarda en la base de datos.
+              </p>
+              <button
+                type="button"
+                disabled={analyzing}
+                onClick={() => galleryRef.current?.click()}
+                className="cursor-pointer underline decoration-line underline-offset-2 hover:text-fg disabled:opacity-50"
+              >
+                O elegir una imagen de la galería
+              </button>
+            </div>
           </div>
         )}
 

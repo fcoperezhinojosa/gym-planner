@@ -18,6 +18,7 @@ const SECONDARY_ITEMS = [
   { href: "/ejercicios", label: "Ejercicios" },
   { href: "/actividades", label: "Actividades" },
   { href: "/cierre", label: "Cierre del día" },
+  { href: "/salud", label: "Historial de salud" },
   { href: "/perfil", label: "Perfil y ajustes" },
 ];
 
