@@ -102,7 +102,7 @@ function DayRing({
   const gap = n > 1 ? RING_GAP : 0;
   const seg = RING_C / n - gap;
   return (
-    <div className={cx("relative mx-auto shrink-0 md:mt-2", sizeClass)}>
+    <div className={cx("relative mx-auto mb-0! shrink-0", sizeClass)}>
       <svg role="img" aria-label={label} viewBox="0 0 300 300" fill="none" className="absolute inset-0 h-full w-full">
         <circle cx="150" cy="150" r="114" fill="var(--navy)" />
         {(segments.length ? segments : [{ color: "var(--card-2)" }]).map((sg, i) => (
@@ -140,7 +140,7 @@ function WeekProgressRing({ done, planned }: { done: number; planned: number }) 
   return (
     <div className="relative flex h-10 w-10 shrink-0 items-center justify-center md:h-11 md:w-11">
       <svg role="img" aria-label={label} viewBox="0 0 40 40" className="h-full w-full -rotate-90">
-        <circle cx="20" cy="20" r={r} fill="none" stroke="var(--card-2)" strokeWidth="3.5" />
+        <circle cx="20" cy="20" r={r} fill="none" stroke="var(--hoy-week-track)" strokeWidth="3.5" />
         {pct > 0 && (
           <circle
             cx="20"
@@ -374,7 +374,7 @@ async function TodayContent() {
           </DayRing>
 
           {day.wellbeingLog?.status !== "sick" && (
-            <div className="flex flex-wrap items-center justify-center [&>button]:h-9 [&>button]:rounded-lg [&>button]:text-sm [&>button]:font-semibold [&>button]:text-muted md:[&>button]:h-11">
+            <div className="mb-0! flex flex-wrap items-center justify-center [&>button]:h-9 [&>button]:rounded-lg [&>button]:text-sm [&>button]:font-semibold [&>button]:text-muted md:[&>button]:h-11">
               <AddActivityToggle className="text-muted">{activityForm}</AddActivityToggle>
             </div>
           )}
@@ -400,7 +400,7 @@ async function TodayContent() {
 
           <TodayPlanPanel />
 
-          <div className="space-y-1">
+          <div className="mb-0! space-y-1">
             {canStartRoutine && routine && (
               <form action={startWorkout.bind(null, routine.id, today)}>
                 <StartWorkoutButton className="flex h-14 w-full cursor-pointer items-center justify-between rounded-full bg-accent pl-5 pr-2 text-base font-bold text-accent-fg transition hover:brightness-110 active:scale-[.99] md:h-16 md:pl-6 md:pr-2.5 md:text-lg">
@@ -433,13 +433,16 @@ async function TodayContent() {
       {(() => {
         const weekProgress = weekProgressSubtitle(sum.done, sum.planned);
         return (
-          <section aria-label="Plan de la semana" className="space-y-3 rounded-3xl border border-line bg-surface px-4 py-3.5 md:space-y-4 md:px-[18px] md:py-4">
+          <section
+            aria-label="Plan de la semana"
+            className="space-y-3 rounded-3xl border border-[var(--hoy-week-border)] bg-[var(--hoy-week-bg)] px-4 py-3.5 md:space-y-4 md:px-[18px] md:py-4"
+          >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-3">
                 <WeekProgressRing done={sum.done} planned={sum.planned} />
                 <div className="min-w-0">
-                  <h2 className="truncate font-display text-[16px] font-bold leading-tight md:text-[17px]">Plan de la semana</h2>
-                  <p className={cx("mt-0.5 truncate text-xs leading-tight tabular", weekProgress.complete ? "font-semibold text-good" : "text-muted")}>
+                  <h2 className="truncate font-display text-[16px] font-bold leading-tight text-fg md:text-[17px]">Plan de la semana</h2>
+                  <p className={cx("mt-0.5 truncate text-xs leading-tight tabular", weekProgress.complete ? "font-semibold text-good" : "text-[var(--hoy-week-sub)]")}>
                     {weekProgress.text}
                   </p>
                 </div>
@@ -449,7 +452,7 @@ async function TodayContent() {
               </Link>
             </div>
             <div className="relative">
-              <span aria-hidden="true" className="absolute inset-x-[17px] top-4 h-0 border-t-2 border-dashed border-line" />
+              <span aria-hidden="true" className="absolute inset-x-[17px] top-4 h-0 border-t-2 border-dashed border-[var(--hoy-week-dash)]" />
               <div className="relative flex justify-between">
                 {week.map((x, i) => {
                   const isDone = dayDone(x);
@@ -466,17 +469,17 @@ async function TodayContent() {
                         className={cx(
                           "flex h-[34px] w-[34px] items-center justify-center rounded-full",
                           isDone
-                            ? "bg-navy text-periwinkle"
+                            ? "bg-[var(--hoy-week-done-bg)] text-[var(--hoy-week-done-fg)]"
                             : isUnwell
                               ? "border-[1.5px] border-warn/60 bg-warn-soft"
                               : isToday && x.planned.kind !== "rest"
                                 ? "bg-accent text-accent-fg shadow-[0_0_0_4px_var(--accent-soft)]"
-                                : "border-[1.5px] border-line bg-card text-muted/70",
+                                : "border-[1.5px] border-[var(--hoy-week-day-border)] bg-[var(--hoy-week-day-bg)] text-[var(--hoy-week-day-fg)]",
                         )}
                       >
                         {isDone ? <CheckIcon size={15} /> : isUnwell && x.wellbeingLog ? <span className="text-sm leading-none" aria-hidden="true">{wellbeingPrimaryEmoji(x.wellbeingLog)}</span> : x.planned.kind === "rest" ? <MoonIcon size={15} /> : x.planned.kind === "workout" ? <DumbbellIcon size={17} strokeWidth={2.2} /> : <span className="text-sm leading-none" aria-hidden="true">{dayEmoji(x.planned).slice(0, 2)}</span>}
                       </span>
-                      <span className={cx("text-xs", isToday ? "font-bold text-accent-text" : "font-semibold text-muted")}>{WEEKDAYS_SHORT[i]}</span>
+                      <span className={cx("text-xs", isToday ? "font-bold text-accent-text" : "font-semibold text-[var(--hoy-week-sub)]")}>{WEEKDAYS_SHORT[i]}</span>
                     </Link>
                   );
                 })}
@@ -494,13 +497,13 @@ async function TodayContent() {
           href="/comidas"
           prefetch={true}
           aria-label="Comidas de hoy. Registrar comida"
-          className="flex min-h-[144px] flex-col justify-between rounded-[22px] border border-line bg-card p-3.5 transition hover:border-accent/40 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
+          className="flex min-h-[144px] flex-col justify-between rounded-[22px] border border-[var(--hoy-meal-border)] bg-[var(--hoy-meal-bg)] p-3.5 transition hover:border-[var(--hoy-meal-accent)]/50 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-semibold text-muted">Comidas</span>
+            <span className="text-[13px] font-semibold text-[var(--hoy-meal-ink)]">Comidas</span>
             <span
               aria-hidden="true"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg md:h-8 md:w-8"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--hoy-meal-accent)] text-white md:h-8 md:w-8"
             >
               <CameraIcon />
             </span>
@@ -510,22 +513,22 @@ async function TodayContent() {
             <span className="block font-display text-[28px] font-bold leading-none tracking-tight text-fg tabular md:text-[34px]">
               {mealSum.kcal.toLocaleString("es-ES")}
             </span>
-            <span className="mt-1 block text-[11px] text-muted tabular md:text-xs">
+            <span className="mt-1 block text-[11px] text-[var(--hoy-meal-sub)] tabular md:text-xs">
               de {targets.targetDailyKcal.toLocaleString("es-ES")} kcal
             </span>
           </div>
 
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between text-[11px] font-semibold tabular">
-              <span className="text-muted">Prot</span>
+              <span className="text-[var(--hoy-meal-sub)]">Prot</span>
               <span className="text-fg">
                 {mealSum.proteinG}/{targets.proteinG} g
               </span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-card-2">
+            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--hoy-meal-track)]">
               <div
                 className="h-full rounded-full transition-all duration-300"
-                style={{ width: `${proteinPct}%`, background: "var(--series-2)" }}
+                style={{ width: `${proteinPct}%`, background: "var(--hoy-meal-bar)" }}
               />
             </div>
           </div>

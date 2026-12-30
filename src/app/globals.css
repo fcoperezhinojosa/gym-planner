@@ -24,6 +24,30 @@
   --series-1: #2f55f4;
   --series-2: #10b981;
   --grid: #e6eaf5;
+  /* Paleta Pastel Editorial de la pantalla Hoy (Hielo · Lila · Salvia) */
+  --hoy-week-bg: #edf2ff;
+  --hoy-week-border: #d7e2ff;
+  --hoy-week-sub: #435385;
+  --hoy-week-track: #ffffff;
+  --hoy-week-dash: #cddafc;
+  --hoy-week-done-bg: #101a3d;
+  --hoy-week-done-fg: #a9baff;
+  --hoy-week-day-bg: #ffffff;
+  --hoy-week-day-border: #d7e2ff;
+  --hoy-week-day-fg: #69769c;
+  --hoy-wb-bg: #f3eeff;
+  --hoy-wb-border: #e2d6fc;
+  --hoy-wb-ink: #5833a6;
+  --hoy-wb-sub: #6f559e;
+  --hoy-wb-accent: #6d28d9;
+  --hoy-wb-dot-empty: #dfd2fa;
+  --hoy-meal-bg: #e6f6ee;
+  --hoy-meal-border: #cae9d9;
+  --hoy-meal-ink: #18593c;
+  --hoy-meal-sub: #356e54;
+  --hoy-meal-accent: #047857;
+  --hoy-meal-track: #c6e8d7;
+  --hoy-meal-bar: #047857;
 }
 
 /* Tema: sin data-theme sigue al sistema; data-theme="light"|"dark" lo fuerza. */
@@ -52,6 +76,29 @@
     --series-1: #6c8bff;
     --series-2: #34d399;
     --grid: #262e4d;
+    --hoy-week-bg: #141d38;
+    --hoy-week-border: #263666;
+    --hoy-week-sub: #9eb0e0;
+    --hoy-week-track: #212f59;
+    --hoy-week-dash: #2a3a6b;
+    --hoy-week-done-bg: #3f66f5;
+    --hoy-week-done-fg: #ffffff;
+    --hoy-week-day-bg: #10172e;
+    --hoy-week-day-border: #273663;
+    --hoy-week-day-fg: #94a3cf;
+    --hoy-wb-bg: #1f1938;
+    --hoy-wb-border: #382c66;
+    --hoy-wb-ink: #cbb8ff;
+    --hoy-wb-sub: #a896d6;
+    --hoy-wb-accent: #7c3aed;
+    --hoy-wb-dot-empty: #352a61;
+    --hoy-meal-bg: #132b22;
+    --hoy-meal-border: #1f4a3a;
+    --hoy-meal-ink: #8ae0bc;
+    --hoy-meal-sub: #73c2a1;
+    --hoy-meal-accent: #059669;
+    --hoy-meal-track: #1e4234;
+    --hoy-meal-bar: #34d399;
     color-scheme: dark;
   }
 }
@@ -80,6 +127,29 @@
   --series-1: #6c8bff;
   --series-2: #34d399;
   --grid: #262e4d;
+  --hoy-week-bg: #141d38;
+  --hoy-week-border: #263666;
+  --hoy-week-sub: #9eb0e0;
+  --hoy-week-track: #212f59;
+  --hoy-week-dash: #2a3a6b;
+  --hoy-week-done-bg: #3f66f5;
+  --hoy-week-done-fg: #ffffff;
+  --hoy-week-day-bg: #10172e;
+  --hoy-week-day-border: #273663;
+  --hoy-week-day-fg: #94a3cf;
+  --hoy-wb-bg: #1f1938;
+  --hoy-wb-border: #382c66;
+  --hoy-wb-ink: #cbb8ff;
+  --hoy-wb-sub: #a896d6;
+  --hoy-wb-accent: #7c3aed;
+  --hoy-wb-dot-empty: #352a61;
+  --hoy-meal-bg: #132b22;
+  --hoy-meal-border: #1f4a3a;
+  --hoy-meal-ink: #8ae0bc;
+  --hoy-meal-sub: #73c2a1;
+  --hoy-meal-accent: #059669;
+  --hoy-meal-track: #1e4234;
+  --hoy-meal-bar: #34d399;
   color-scheme: dark;
 }
 
