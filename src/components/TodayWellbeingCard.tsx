@@ -72,7 +72,7 @@ export function TodayWellbeingCard({
         type="button"
         onClick={() => setOpen(true)}
         aria-label={log ? `Bienestar de hoy: ${statusMeta?.label}. Editar` : "Bienestar de hoy: sin registrar. Registrar"}
-        className="flex min-h-[144px] w-full cursor-pointer flex-col justify-between rounded-[22px] border border-[var(--hoy-wb-border)] bg-[var(--hoy-wb-bg)] p-3.5 text-left transition hover:border-[var(--hoy-wb-accent)]/50 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
+        className="flex min-h-[144px] w-full cursor-pointer flex-col justify-between rounded-[22px] border border-[var(--hoy-wb-border)] bg-[var(--hoy-wb-bg)] p-3.5 text-left [box-shadow:var(--hoy-wb-shadow)] transition hover:border-[var(--hoy-wb-accent)]/50 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
       >
         <div className="flex w-full items-center justify-between gap-2">
           <span className="text-[13px] font-semibold text-[var(--hoy-wb-ink)]">Cómo estás</span>

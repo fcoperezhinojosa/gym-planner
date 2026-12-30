@@ -35,12 +35,14 @@
   --hoy-week-day-bg: #ffffff;
   --hoy-week-day-border: #d7e2ff;
   --hoy-week-day-fg: #69769c;
+  --hoy-week-shadow: 0 12px 28px -10px rgba(47, 85, 244, 0.24), 0 2px 8px -2px rgba(47, 85, 244, 0.1);
   --hoy-wb-bg: #f3eeff;
   --hoy-wb-border: #e2d6fc;
   --hoy-wb-ink: #5833a6;
   --hoy-wb-sub: #6f559e;
   --hoy-wb-accent: #6d28d9;
   --hoy-wb-dot-empty: #dfd2fa;
+  --hoy-wb-shadow: 0 12px 28px -10px rgba(109, 40, 217, 0.22), 0 2px 8px -2px rgba(109, 40, 217, 0.1);
   --hoy-meal-bg: #e6f6ee;
   --hoy-meal-border: #cae9d9;
   --hoy-meal-ink: #18593c;
@@ -48,6 +50,7 @@
   --hoy-meal-accent: #047857;
   --hoy-meal-track: #c6e8d7;
   --hoy-meal-bar: #047857;
+  --hoy-meal-shadow: 0 12px 28px -10px rgba(4, 120, 87, 0.22), 0 2px 8px -2px rgba(4, 120, 87, 0.1);
 }
 
 /* Tema: sin data-theme sigue al sistema; data-theme="light"|"dark" lo fuerza. */
@@ -86,12 +89,14 @@
     --hoy-week-day-bg: #10172e;
     --hoy-week-day-border: #273663;
     --hoy-week-day-fg: #94a3cf;
+    --hoy-week-shadow: 0 14px 30px -10px rgba(63, 102, 245, 0.34), 0 2px 8px -2px rgba(63, 102, 245, 0.16);
     --hoy-wb-bg: #1f1938;
     --hoy-wb-border: #382c66;
     --hoy-wb-ink: #cbb8ff;
     --hoy-wb-sub: #a896d6;
     --hoy-wb-accent: #7c3aed;
     --hoy-wb-dot-empty: #352a61;
+    --hoy-wb-shadow: 0 14px 30px -10px rgba(124, 58, 237, 0.34), 0 2px 8px -2px rgba(124, 58, 237, 0.16);
     --hoy-meal-bg: #132b22;
     --hoy-meal-border: #1f4a3a;
     --hoy-meal-ink: #8ae0bc;
@@ -99,6 +104,7 @@
     --hoy-meal-accent: #059669;
     --hoy-meal-track: #1e4234;
     --hoy-meal-bar: #34d399;
+    --hoy-meal-shadow: 0 14px 30px -10px rgba(5, 150, 105, 0.34), 0 2px 8px -2px rgba(5, 150, 105, 0.16);
     color-scheme: dark;
   }
 }
@@ -137,12 +143,14 @@
   --hoy-week-day-bg: #10172e;
   --hoy-week-day-border: #273663;
   --hoy-week-day-fg: #94a3cf;
+  --hoy-week-shadow: 0 14px 30px -10px rgba(63, 102, 245, 0.34), 0 2px 8px -2px rgba(63, 102, 245, 0.16);
   --hoy-wb-bg: #1f1938;
   --hoy-wb-border: #382c66;
   --hoy-wb-ink: #cbb8ff;
   --hoy-wb-sub: #a896d6;
   --hoy-wb-accent: #7c3aed;
   --hoy-wb-dot-empty: #352a61;
+  --hoy-wb-shadow: 0 14px 30px -10px rgba(124, 58, 237, 0.34), 0 2px 8px -2px rgba(124, 58, 237, 0.16);
   --hoy-meal-bg: #132b22;
   --hoy-meal-border: #1f4a3a;
   --hoy-meal-ink: #8ae0bc;
@@ -150,6 +158,7 @@
   --hoy-meal-accent: #059669;
   --hoy-meal-track: #1e4234;
   --hoy-meal-bar: #34d399;
+  --hoy-meal-shadow: 0 14px 30px -10px rgba(5, 150, 105, 0.34), 0 2px 8px -2px rgba(5, 150, 105, 0.16);
   color-scheme: dark;
 }
 

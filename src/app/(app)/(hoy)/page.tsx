@@ -435,7 +435,7 @@ async function TodayContent() {
         return (
           <section
             aria-label="Plan de la semana"
-            className="space-y-3 rounded-3xl border border-[var(--hoy-week-border)] bg-[var(--hoy-week-bg)] px-4 py-3.5 md:space-y-4 md:px-[18px] md:py-4"
+            className="space-y-3 rounded-3xl border border-[var(--hoy-week-border)] bg-[var(--hoy-week-bg)] px-4 py-3.5 [box-shadow:var(--hoy-week-shadow)] md:space-y-4 md:px-[18px] md:py-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-3">
@@ -497,7 +497,7 @@ async function TodayContent() {
           href="/comidas"
           prefetch={true}
           aria-label="Comidas de hoy. Registrar comida"
-          className="flex min-h-[144px] flex-col justify-between rounded-[22px] border border-[var(--hoy-meal-border)] bg-[var(--hoy-meal-bg)] p-3.5 transition hover:border-[var(--hoy-meal-accent)]/50 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
+          className="flex min-h-[144px] flex-col justify-between rounded-[22px] border border-[var(--hoy-meal-border)] bg-[var(--hoy-meal-bg)] p-3.5 [box-shadow:var(--hoy-meal-shadow)] transition hover:border-[var(--hoy-meal-accent)]/50 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[13px] font-semibold text-[var(--hoy-meal-ink)]">Comidas</span>
