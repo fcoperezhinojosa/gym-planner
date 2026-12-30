@@ -126,6 +126,53 @@ function DayRing({
   );
 }
 
+function WeekProgressRing({ done, planned }: { done: number; planned: number }) {
+  const r = 15.5;
+  const c = 2 * Math.PI * r;
+  const hasPlan = planned > 0;
+  const pct = hasPlan ? Math.min(1, done / planned) : done > 0 ? 1 : 0;
+  const isComplete = hasPlan ? done >= planned : done > 0;
+  const offset = c * (1 - pct);
+  const label = hasPlan
+    ? `${done} de ${planned} entrenos completados esta semana`
+    : `${done} ${done === 1 ? "entreno completado" : "entrenos completados"} esta semana`;
+
+  return (
+    <div className="relative flex h-10 w-10 shrink-0 items-center justify-center md:h-11 md:w-11">
+      <svg role="img" aria-label={label} viewBox="0 0 40 40" className="h-full w-full -rotate-90">
+        <circle cx="20" cy="20" r={r} fill="none" stroke="var(--card-2)" strokeWidth="3.5" />
+        {pct > 0 && (
+          <circle
+            cx="20"
+            cy="20"
+            r={r}
+            fill="none"
+            stroke={isComplete ? "var(--good)" : "var(--accent)"}
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={offset}
+          />
+        )}
+      </svg>
+      <span aria-hidden="true" className="absolute text-[11px] font-extrabold leading-none tracking-tight text-fg tabular md:text-xs">
+        {hasPlan ? `${done}/${planned}` : done}
+      </span>
+    </div>
+  );
+}
+
+function weekProgressSubtitle(done: number, planned: number) {
+  if (planned <= 0) {
+    if (done === 0) return { text: "Sin entrenos planificados", complete: false };
+    return { text: `${done} ${done === 1 ? "entreno" : "entrenos"} esta semana`, complete: true };
+  }
+  if (done === 0) return { text: `0 de ${planned} entrenos`, complete: false };
+  if (done < planned) return { text: `Llevas ${done} de ${planned} entrenos`, complete: false };
+  if (done === planned) return { text: `¡${done} de ${planned} completados!`, complete: true };
+  return { text: `¡${done} de ${planned} · +${done - planned} extra!`, complete: true };
+}
+
 function heroTitleSize(title: string) {
   if (title.length <= 5) return "text-[48px] md:text-[60px]";
   if (title.length <= 8) return "text-[32px] md:text-[40px]";
@@ -383,72 +430,61 @@ async function TodayContent() {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="flex h-[112px] flex-col justify-between rounded-[22px] bg-accent-soft p-3.5 md:h-[140px] md:rounded-[26px] md:p-[18px]">
-          <span className="text-[13px] font-semibold text-accent-ink">Esta semana</span>
-          <div className="space-y-2 md:space-y-2.5">
-            <span className="font-display text-[36px] font-bold leading-none tabular md:text-[44px]">
-              {sum.done}
-              <span className="text-xl text-accent-ink opacity-80 md:text-2xl">/{sum.planned}</span>
-            </span>
-            <span role="img" aria-label={`${sum.done} de ${sum.planned} entrenos hechos`} className="flex gap-[5px]">
-              {Array.from({ length: Math.max(sum.planned, 1) }, (_, i) => (
-                <span key={i} className={cx("h-2 flex-1 rounded", i < sum.done ? "bg-navy" : "bg-card-2")} />
-              ))}
-            </span>
-          </div>
-        </div>
-        <div className="flex h-[112px] flex-col justify-between rounded-[22px] bg-mint p-3.5 md:h-[140px] md:rounded-[26px] md:p-[18px]">
-          <span className="text-[13px] font-semibold text-mint-ink">Kcal semana</span>
-          <div className="space-y-0.5">
-            <span className="block font-display text-[36px] font-bold leading-none tabular md:text-[44px]">{sum.kcal.toLocaleString("es-ES")}</span>
-            <span className="block text-xs text-mint-ink md:text-[13px]">{sum.minutes} min entrenados</span>
-          </div>
-        </div>
-      </div>
-
-      <section aria-label="Plan de la semana" className="space-y-2.5 rounded-3xl border border-line bg-surface px-4 py-3 md:space-y-3.5 md:px-[18px] md:py-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="font-display text-[17px] font-bold">Plan de la semana</h2>
-          <Link href="/calendario" prefetch={true} className="-my-3.5 inline-flex h-11 items-center text-[13px] font-semibold text-accent-text hover:underline">
-            Ver calendario
-          </Link>
-        </div>
-        <div className="relative">
-          <span aria-hidden="true" className="absolute inset-x-[17px] top-4 h-0 border-t-2 border-dashed border-line" />
-          <div className="relative flex justify-between">
-            {week.map((x, i) => {
-              const isDone = dayDone(x);
-              const isUnwell = dayUnwell(x);
-              const isToday = x.date === today;
-              return (
-                <Link
-                  key={x.date}
-                  href={`/calendario?d=${x.date}`}
-                  aria-label={`${WEEKDAYS[i]}: ${isDone ? "hecho" : isUnwell ? "enfermo / indisposición" : dayTitle(x.planned)}`}
-                  className="flex flex-col items-center gap-1.5"
-                >
-                  <span
-                    className={cx(
-                      "flex h-[34px] w-[34px] items-center justify-center rounded-full",
-                      isDone
-                        ? "bg-navy text-periwinkle"
-                        : isUnwell
-                          ? "border-[1.5px] border-warn/60 bg-warn-soft"
-                          : isToday && x.planned.kind !== "rest"
-                            ? "bg-accent text-accent-fg shadow-[0_0_0_4px_var(--accent-soft)]"
-                            : "border-[1.5px] border-line bg-card text-muted/70",
-                    )}
-                  >
-                    {isDone ? <CheckIcon size={15} /> : isUnwell && x.wellbeingLog ? <span className="text-sm leading-none" aria-hidden="true">{wellbeingPrimaryEmoji(x.wellbeingLog)}</span> : x.planned.kind === "rest" ? <MoonIcon size={15} /> : x.planned.kind === "workout" ? <DumbbellIcon size={17} strokeWidth={2.2} /> : <span className="text-sm leading-none" aria-hidden="true">{dayEmoji(x.planned).slice(0, 2)}</span>}
-                  </span>
-                  <span className={cx("text-xs", isToday ? "font-bold text-accent-text" : "font-semibold text-muted")}>{WEEKDAYS_SHORT[i]}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+      {(() => {
+        const weekProgress = weekProgressSubtitle(sum.done, sum.planned);
+        return (
+          <section aria-label="Plan de la semana" className="space-y-3 rounded-3xl border border-line bg-surface px-4 py-3.5 md:space-y-4 md:px-[18px] md:py-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-3">
+                <WeekProgressRing done={sum.done} planned={sum.planned} />
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-[16px] font-bold leading-tight md:text-[17px]">Plan de la semana</h2>
+                  <p className={cx("mt-0.5 truncate text-xs leading-tight tabular", weekProgress.complete ? "font-semibold text-good" : "text-muted")}>
+                    {weekProgress.text}
+                  </p>
+                </div>
+              </div>
+              <Link href="/calendario" prefetch={true} className="-my-3.5 inline-flex h-11 shrink-0 items-center text-[13px] font-semibold text-accent-text hover:underline">
+                Ver calendario
+              </Link>
+            </div>
+            <div className="relative">
+              <span aria-hidden="true" className="absolute inset-x-[17px] top-4 h-0 border-t-2 border-dashed border-line" />
+              <div className="relative flex justify-between">
+                {week.map((x, i) => {
+                  const isDone = dayDone(x);
+                  const isUnwell = dayUnwell(x);
+                  const isToday = x.date === today;
+                  return (
+                    <Link
+                      key={x.date}
+                      href={`/calendario?d=${x.date}`}
+                      aria-label={`${WEEKDAYS[i]}: ${isDone ? "hecho" : isUnwell ? "enfermo / indisposición" : dayTitle(x.planned)}`}
+                      className="flex flex-col items-center gap-1.5"
+                    >
+                      <span
+                        className={cx(
+                          "flex h-[34px] w-[34px] items-center justify-center rounded-full",
+                          isDone
+                            ? "bg-navy text-periwinkle"
+                            : isUnwell
+                              ? "border-[1.5px] border-warn/60 bg-warn-soft"
+                              : isToday && x.planned.kind !== "rest"
+                                ? "bg-accent text-accent-fg shadow-[0_0_0_4px_var(--accent-soft)]"
+                                : "border-[1.5px] border-line bg-card text-muted/70",
+                        )}
+                      >
+                        {isDone ? <CheckIcon size={15} /> : isUnwell && x.wellbeingLog ? <span className="text-sm leading-none" aria-hidden="true">{wellbeingPrimaryEmoji(x.wellbeingLog)}</span> : x.planned.kind === "rest" ? <MoonIcon size={15} /> : x.planned.kind === "workout" ? <DumbbellIcon size={17} strokeWidth={2.2} /> : <span className="text-sm leading-none" aria-hidden="true">{dayEmoji(x.planned).slice(0, 2)}</span>}
+                      </span>
+                      <span className={cx("text-xs", isToday ? "font-bold text-accent-text" : "font-semibold text-muted")}>{WEEKDAYS_SHORT[i]}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       <div className="grid grid-cols-2 gap-2.5">
         <TodayWellbeingCard date={today} log={day.wellbeingLog ?? null} />

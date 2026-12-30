@@ -11,11 +11,7 @@ export default function Loading() {
       </div>
       <div className="mx-auto h-[244px] w-[244px] rounded-full bg-card-2 md:mt-2 md:h-[300px] md:w-[300px]" />
       <div className="h-14 rounded-full bg-card-2 md:h-16" />
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="h-[112px] rounded-[22px] bg-card-2 md:h-[140px] md:rounded-[26px]" />
-        <div className="h-[112px] rounded-[22px] bg-card-2 md:h-[140px] md:rounded-[26px]" />
-      </div>
-      <div className="h-[114px] rounded-3xl bg-card-2 md:h-[130px]" />
+      <div className="h-[126px] rounded-3xl bg-card-2 md:h-[144px]" />
       <div className="grid grid-cols-2 gap-2.5">
         <div className="h-[144px] rounded-[22px] bg-card-2 md:h-[164px] md:rounded-[26px]" />
         <div className="h-[144px] rounded-[22px] bg-card-2 md:h-[164px] md:rounded-[26px]" />
