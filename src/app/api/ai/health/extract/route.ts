@@ -62,7 +62,11 @@ const labExtractionSchema = z.object({
   summary: z
     .string()
     .nullable()
-    .describe("Resumen breve en 1-2 frases en español destacando los valores más relevantes o fuera de rango"),
+    .describe("Resumen claro en español (2-4 frases) con los hallazgos principales, valores fuera de rango y conclusiones clave"),
+  notes: z
+    .string()
+    .nullable()
+    .describe("Contexto relevante extraído del texto o informe: ayuno, suplementos/creatina, rutina de entreno, hallazgos de orina o plan de acción propuesto"),
   markers: z
     .array(
       z.object({
@@ -201,9 +205,10 @@ export async function POST(req: Request) {
     // kind === "lab"
     const instructions = [
       "Eres un asistente especializado en estructurar analíticas médicas y de sangre para seguimiento deportivo y de salud.",
-      "Extrae los biomarcadores numéricos relevantes con su valor exacto, unidad y rango de referencia si aparece en el documento o texto.",
-      "Nunca inventes valores ni rangos. Si el rango es de un solo lado (ej. '< 200'), pon refMin: null, refMax: 200, refText: '< 200'.",
-      "Prioriza biomarcadores útiles para salud general y rendimiento (hemograma, glucosa, HbA1c, perfil lipídico, creatinina, urea, ácido úrico, transaminasas, hierro/ferritina, vitamina D, B12, ácido fólico, TSH/tiroides, testosterona, cortisol, PCR, electrolitos).",
+      "Extrae TODOS los biomarcadores numéricos que aparezcan en tablas, listas o texto libre (perfil lipídico, glucosa, índices como resistencia insulínica o FLI, transaminasas, creatinina, filtrado glomerular, hemograma completo, vitaminas, hormonas, etc.) con su valor exacto, unidad y rango de referencia.",
+      "Si el documento incluye fecha de toma de muestra o informe en formato DD/MM/YYYY, conviértela a YYYY-MM-DD (prioriza la fecha de toma de muestra).",
+      "Si hay información de contexto (ayuno, entreno, suplementos o creatina pausada, análisis de orina, antecedentes o plan de acción), inclúyela sintetizada en 'notes' y las conclusiones principales en 'summary'.",
+      "Nunca inventes valores ni rangos. Si el rango es de un solo lado (ej. '< 200' o '≥ 90'), pon el límite correspondiente y el texto en refText.",
       "Responde siempre en español y sin diagnósticos médicos alarmistas.",
     ].join(" ");
 
@@ -232,7 +237,8 @@ export async function POST(req: Request) {
         date: extractedDate,
         title: output.title.trim().slice(0, 120) || "Analítica",
         labName: output.labName?.trim().slice(0, 100) || null,
-        summary: output.summary?.trim().slice(0, 1000) || null,
+        summary: output.summary?.trim().slice(0, 1500) || null,
+        notes: output.notes?.trim().slice(0, 2500) || null,
         markers,
         source: fileBase64 ? "ai_document" : "ai_text",
       },
