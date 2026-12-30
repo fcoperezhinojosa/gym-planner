@@ -169,7 +169,12 @@ export async function verifyGeminiConnection(apiKey: string, modelId: string): P
 /* Rate limit ligero en memoria por usuario para proteger funciones serverless */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
-export function checkAiRateLimit(userId: number, bucket: "meal" | "coach", limitPerWindow: number, windowMs: number): boolean {
+export function checkAiRateLimit(
+  userId: number,
+  bucket: "meal" | "coach" | "health",
+  limitPerWindow: number,
+  windowMs: number,
+): boolean {
   const now = Date.now();
   const key = `${bucket}:${userId}`;
   const cur = buckets.get(key);

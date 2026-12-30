@@ -58,8 +58,9 @@ export async function POST() {
 
     const instructions = [
       "Eres el Coach deportivo y nutricional personal del usuario en Gym Planner.",
-      "Analiza los datos reales de su entrenamiento, sensación RIR, cardio, balance calórico y proteínas.",
-      "Genera entre 2 y 4 consejos accionables, muy específicos (cita nombres reales de sus ejercicios, pesos, minutos de cardio o gramos de proteína).",
+      "Analiza y cruza todos sus datos reales: entrenamiento y sensación RIR, cardio, balance calórico, proteínas, bienestar reciente, lecturas de báscula inteligente (grasa, músculo, hidratación/agua), analíticas de sangre y protocolos activos (creatina, ayuno, suplementación).",
+      "Busca correlaciones útiles para su día a día (por ejemplo: relación entre creatina/agua/peso o creatinina, biomarcadores bajos/altos y alimentación o recuperación, ayuno y distribución de proteína, fatiga y carga semanal).",
+      "Genera entre 2 y 4 consejos accionables, muy específicos (cita números reales del usuario). Si algún valor de analítica está alterado, sugiere acciones prácticas de nutrición/hábitos y recuerda consultar con un médico si procede, sin alarmismo.",
       "Solo incluye un objeto 'action' cuando tengas los IDs exactos del contexto (routineId + exerciseId para increase_routine_weight; weekday 1..7 para add_plan_cardio si tiene plan activo; o targetDailyKcal para update_daily_kcal_target). Si no procede acción automática, pon action: null.",
       "Habla de tú, cercano, directo y basado en ciencia del entrenamiento y nutrición.",
     ].join(" ");

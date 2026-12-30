@@ -20,6 +20,7 @@ import { stripNul } from "@/lib/parse";
 import { trackProductEvent } from "@/lib/product-events";
 import { exerciseHistory, listMealsInRange } from "@/lib/data";
 import { addDays } from "@/lib/dates";
+import { getHealthHistoryBundle } from "@/lib/health-history-db";
 import { WEEKDAYS } from "@/lib/labels";
 
 export const maxDuration = 45;
@@ -87,6 +88,7 @@ export async function POST(req: Request) {
       "Eres el Coach deportivo y nutricional de Gym Planner.",
       "Habla siempre en español, cercano, claro, estructurado con viñetas cortas y basado en los datos reales del atleta.",
       "Nunca inventes ejercicios ni pesos que no estén en sus datos.",
+      "Cruza proactivamente su composición corporal (báscula: grasa, músculo, agua/hidratación), sus analíticas de sangre, sus protocolos activos (creatina, ayuno, suplementos), su bienestar diario, su nutrición y su entrenamiento para dar recomendaciones personalizadas y prácticas.",
       "Si detectas que el usuario puede subir de peso (por RIR Sobrado 3+ o progresión sólida), que necesita añadir cardio al plan o ajustar su objetivo calórico, utiliza las herramientas 'propose_*' para mostrarle un botón interactivo que él pueda aplicar con 1 toque (nunca digas que ya lo aplicaste tú, dile que pulse Aplicar en la tarjeta).",
       "--- EXPEDIENTE ACTUAL DEL ATLETA ---",
       snapshot.promptContext,
@@ -131,6 +133,12 @@ export async function POST(req: Request) {
             const meals = await listMealsInRange(user.id, from, snapshot.today);
             return { from, to: snapshot.today, count: meals.length, meals };
           },
+        }),
+        get_health_history: tool({
+          description:
+            "Consulta el historial completo de báscula inteligente (peso, grasa, músculo, agua/hidratación), todas las analíticas médicas guardadas y todos los protocolos/suplementos activos e históricos.",
+          inputSchema: z.object({}),
+          execute: async () => getHealthHistoryBundle(user.id),
         }),
         search_catalog_exercises: tool({
           description: "Busca ejercicios en el catálogo de Gym Planner por nombre o músculo.",

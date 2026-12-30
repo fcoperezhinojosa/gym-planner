@@ -29,6 +29,7 @@ const LINKS = [
   { href: "/ejercicios", label: "Ejercicios", desc: "Catálogo con imágenes y tu progresión", emoji: "💪" },
   { href: "/actividades", label: "Actividades", desc: "Gimnasio, pádel, caminar, elíptica…", emoji: "🏃" },
   { href: "/cierre", label: "Cierre del día", desc: "Cómo ha ido el día, bienestar, actividad y kcal", emoji: "✅" },
+  { href: "/salud", label: "Historial de salud", desc: "Báscula inteligente, analíticas y suplementación", emoji: "🧬" },
 ];
 
 async function getRequestBaseUrl() {

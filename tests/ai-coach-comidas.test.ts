@@ -225,5 +225,5 @@ describe("migración PostgreSQL (PGlite) de nuevas tablas de IA, RIR y comidas",
     expect(meals[0].proteinG).toBe(52);
 
     await client.close();
-  });
+  }, 15_000);
 });

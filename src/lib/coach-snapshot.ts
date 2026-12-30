@@ -16,8 +16,11 @@ import {
 import { completedSetsInRange, getActivePlan, getCalendarAndEnergy, getUserGoals, listBodyWeightLogs, listMealsInRange } from "./data";
 import { addDays, startOfWeek, todayISO } from "./dates";
 import { computeNutritionTargets, isGoalType, type ComputedTargets } from "./goals";
+import { formatHealthHistoryForCoach } from "./health-history";
+import { getHealthHistoryBundle } from "./health-history-db";
 import { CARDIO_TYPES } from "./kcal";
 import { MUSCLE_GROUPS, muscleGroup, WEEKDAYS, type MuscleGroup } from "./labels";
+import { WELLBEING_STATUSES, WELLBEING_TAGS } from "./wellbeing";
 
 export type AthleteSnapshot = {
   today: string;
@@ -123,7 +126,7 @@ export async function buildAthleteSnapshot(
   // Hoy y los 7 días completos anteriores, que son los que cuentan para las medias.
   const sevenDaysAgo = addDays(today, -7);
 
-  const [goalRow, weightLogs, calEnergy, sets6w, meals7d, activePlan, routinesSummary] = await Promise.all([
+  const [goalRow, weightLogs, calEnergy, sets6w, meals7d, activePlan, routinesSummary, healthBundle] = await Promise.all([
     getUserGoals(user.id),
     listBodyWeightLogs(user.id, 14),
     getCalendarAndEnergy(user.id, fourWeeksAgo, 28, sevenDaysAgo, 8),
@@ -131,6 +134,7 @@ export async function buildAthleteSnapshot(
     listMealsInRange(user.id, sevenDaysAgo, today),
     getActivePlan(user.id),
     listRoutinesSummary(user.id),
+    getHealthHistoryBundle(user.id),
   ]);
 
   const avgExerciseKcal =
@@ -249,10 +253,34 @@ export async function buildAthleteSnapshot(
       : null,
   });
 
+  const healthContext = formatHealthHistoryForCoach(healthBundle);
+
+  const fourteenDaysAgo = addDays(today, -13);
+  const recentWellbeing = calEnergy.calendar
+    .filter((d) => d.date >= fourteenDaysAgo && d.date <= today && d.wellbeingLog)
+    .map((d) => {
+      const wb = d.wellbeingLog!;
+      const statusLabel = WELLBEING_STATUSES[wb.status]?.shortLabel ?? wb.status;
+      const tags = wb.tags
+        .map((t) => WELLBEING_TAGS[t as keyof typeof WELLBEING_TAGS]?.shortLabel ?? t)
+        .slice(0, 4);
+      const parts = [
+        `${d.date}: ${statusLabel}`,
+        wb.energy ? `energía ${wb.energy}/5` : "",
+        tags.length ? `[${tags.join(", ")}]` : "",
+        wb.notes ? `"${wb.notes.slice(0, 80)}"` : "",
+      ].filter(Boolean);
+      return parts.join(" ");
+    });
+
   const promptContext = [
     `Fecha hoy: ${today} | Usuario: ${user.name} | Peso: ${currentKg} kg${delta14dKg !== null ? ` (variación rec.: ${delta14dKg > 0 ? "+" : ""}${delta14dKg} kg)` : ""}`,
     `Objetivo: ${targets.goalLabel} (${targets.goalType}) | Meta diaria: ${targets.targetDailyKcal} kcal, ${targets.proteinG}g proteína, ${targets.carbsG}g carbos, ${targets.fatG}g grasas | TDEE est.: ${targets.estimatedTdeeKcal} kcal`,
     goalRow?.contextNotes ? `Contexto/lesiones del usuario: ${goalRow.contextNotes}` : "",
+    healthContext,
+    recentWellbeing.length
+      ? `Bienestar últimos 14 días (${recentWellbeing.length} registros): ${recentWellbeing.slice(-7).join(" ; ")}`
+      : "",
     `Entreno esta semana: ${doneThisWeek}/${plannedThisWeek} días cumplidos | Cardio esta semana: ${cardioMinThisWeek} min (media 4 sem: ${avgCardioMin4w} min / meta: ${targets.cardioMinPerWeek} min)`,
     `Series semanales medias por grupo muscular (últ. 4 sem): ${Object.entries(weeklySetsByGroup)
       .map(([g, n]) => `${g}: ${n}`)

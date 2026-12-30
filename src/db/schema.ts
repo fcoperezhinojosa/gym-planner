@@ -490,3 +490,90 @@ export const wellbeingLogs = pgTable(
   },
   (t) => [uniqueIndex("wellbeing_logs_user_date_idx").on(t.userId, t.date)],
 );
+
+/* ───────────── Historial biométrico, analíticas y protocolos ───────────── */
+
+/** Lecturas de báscula inteligente / composición corporal (una fila por usuario y fecha). */
+export const bodyCompositionLogs = pgTable(
+  "body_composition_logs",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    weightKg: real("weight_kg"),
+    bodyFatPct: real("body_fat_pct"),
+    muscleMassKg: real("muscle_mass_kg"),
+    musclePct: real("muscle_pct"),
+    bodyWaterPct: real("body_water_pct"),
+    visceralFat: real("visceral_fat"),
+    boneMassKg: real("bone_mass_kg"),
+    bmrKcal: integer("bmr_kcal"),
+    metabolicAge: integer("metabolic_age"),
+    bmi: real("bmi"),
+    proteinPct: real("protein_pct"),
+    subcutaneousFatPct: real("subcutaneous_fat_pct"),
+    extraMetricsJson: jsonb("extra_metrics_json").$type<Record<string, number | string>>().notNull().default({}),
+    /** manual | ai_photo | ai_text */
+    source: text("source").notNull().default("manual"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("body_composition_logs_user_date_idx").on(t.userId, t.date)],
+);
+
+export type LabMarkerStatus = "low" | "normal" | "high" | "unknown";
+
+export type LabMarkerEntry = {
+  name: string;
+  value: number;
+  unit: string;
+  refMin?: number | null;
+  refMax?: number | null;
+  refText?: string | null;
+  status: LabMarkerStatus;
+  category?: string | null;
+};
+
+/** Analíticas de sangre o médicas con marcadores estructurados. */
+export const labResults = pgTable(
+  "lab_results",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    title: text("title").notNull(),
+    labName: text("lab_name"),
+    markersJson: jsonb("markers_json").$type<LabMarkerEntry[]>().notNull().default([]),
+    summary: text("summary"),
+    notes: text("notes"),
+    /** manual | ai_document | ai_text */
+    source: text("source").notNull().default("manual"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lab_results_user_date_idx").on(t.userId, t.date)],
+);
+
+/** Suplementación, ayuno, medicación y protocolos activos o históricos por periodos. */
+export const healthProtocols = pgTable(
+  "health_protocols",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** supplement | fasting | diet | medication | habit | other */
+    category: text("category").notNull().default("supplement"),
+    dosage: text("dosage"),
+    schedule: text("schedule"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("health_protocols_user_start_idx").on(t.userId, t.startDate),
+    index("health_protocols_user_end_idx").on(t.userId, t.endDate),
+  ],
+);

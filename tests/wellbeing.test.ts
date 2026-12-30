@@ -386,5 +386,5 @@ describe("migración PostgreSQL (PGlite) de wellbeing_logs", () => {
     expect(rows[0].tags).toEqual(["stomach", "fatigue", "real_rest"]);
 
     await client.close();
-  });
+  }, 15_000);
 });

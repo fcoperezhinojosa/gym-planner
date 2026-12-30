@@ -45,6 +45,12 @@ import { DEFAULT_GEMINI_MODEL, formatAiError, resolveUserModel, verifyGeminiConn
 import { applyOnboardingPlanDb, ONBOARDING_VERSION, skipOnboardingDb } from "@/lib/onboarding-service";
 import { isExperienceLevel, type ExperienceLevel } from "@/lib/onboarding-templates";
 import { trackProductEvent, type ProductEventName } from "@/lib/product-events";
+import {
+  isProtocolCategory,
+  sanitizeLabMarkers,
+  sanitizeOptionalFloat,
+  sanitizeOptionalInt,
+} from "@/lib/health-history";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
 
@@ -1652,6 +1658,7 @@ export async function upsertWellbeingLog(input: {
   updateTag(cacheTags.wellbeing(user.id));
   updateTag(cacheTags.calendar(user.id));
   updateTag(cacheTags.analytics(user.id));
+  updateTag(cacheTags.coach(user.id));
   refresh();
   return { ok: true };
 }
@@ -1666,6 +1673,354 @@ export async function deleteWellbeingLog(date: string): Promise<{ ok: true } | {
   updateTag(cacheTags.wellbeing(user.id));
   updateTag(cacheTags.calendar(user.id));
   updateTag(cacheTags.analytics(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true };
+}
+
+/* ───────────── Historial biométrico, analíticas y protocolos ───────────── */
+
+export type SaveBodyCompositionInput = {
+  date: string;
+  weightKg?: number | string | null;
+  bodyFatPct?: number | string | null;
+  muscleMassKg?: number | string | null;
+  musclePct?: number | string | null;
+  bodyWaterPct?: number | string | null;
+  visceralFat?: number | string | null;
+  boneMassKg?: number | string | null;
+  bmrKcal?: number | string | null;
+  metabolicAge?: number | string | null;
+  bmi?: number | string | null;
+  proteinPct?: number | string | null;
+  subcutaneousFatPct?: number | string | null;
+  extraMetrics?: Record<string, number | string> | null;
+  source?: string;
+  notes?: string | null;
+};
+
+export async function saveBodyCompositionLog(
+  input: SaveBodyCompositionInput,
+): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isValidISODate(input.date)) return { ok: false, error: "Fecha no válida" };
+
+  const weightKg = sanitizeOptionalFloat(input.weightKg, 20, 350, 2);
+  const bodyFatPct = sanitizeOptionalFloat(input.bodyFatPct, 2, 75, 1);
+  const muscleMassKg = sanitizeOptionalFloat(input.muscleMassKg, 10, 150, 2);
+  const musclePct = sanitizeOptionalFloat(input.musclePct, 10, 85, 1);
+  const bodyWaterPct = sanitizeOptionalFloat(input.bodyWaterPct, 20, 85, 1);
+  const visceralFat = sanitizeOptionalFloat(input.visceralFat, 1, 60, 1);
+  const boneMassKg = sanitizeOptionalFloat(input.boneMassKg, 0.5, 15, 2);
+  const bmrKcal = sanitizeOptionalInt(input.bmrKcal, 600, 6000);
+  const metabolicAge = sanitizeOptionalInt(input.metabolicAge, 10, 120);
+  const bmi = sanitizeOptionalFloat(input.bmi, 10, 80, 1);
+  const proteinPct = sanitizeOptionalFloat(input.proteinPct, 5, 45, 1);
+  const subcutaneousFatPct = sanitizeOptionalFloat(input.subcutaneousFatPct, 1, 70, 1);
+
+  const hasAnyMetric = [
+    weightKg,
+    bodyFatPct,
+    muscleMassKg,
+    musclePct,
+    bodyWaterPct,
+    visceralFat,
+    boneMassKg,
+    bmrKcal,
+    metabolicAge,
+    bmi,
+    proteinPct,
+    subcutaneousFatPct,
+  ].some((v) => v !== null);
+
+  const cleanExtra: Record<string, number | string> = {};
+  if (input.extraMetrics && typeof input.extraMetrics === "object") {
+    for (const [k, v] of Object.entries(input.extraMetrics).slice(0, 12)) {
+      const key = stripNul(k).trim().slice(0, 60);
+      if (!key) continue;
+      if (typeof v === "number" && Number.isFinite(v)) cleanExtra[key] = Math.round(v * 100) / 100;
+      else if (typeof v === "string" && v.trim()) cleanExtra[key] = stripNul(v).trim().slice(0, 60);
+    }
+  }
+
+  if (!hasAnyMetric && Object.keys(cleanExtra).length === 0) {
+    return { ok: false, error: "Añade al menos una medición (peso, grasa, agua, músculo…)" };
+  }
+
+  const source =
+    input.source === "ai_photo" || input.source === "ai_text" || input.source === "manual"
+      ? input.source
+      : "manual";
+  const notes = stripNul(input.notes ?? "").trim().slice(0, 600) || null;
+  const now = new Date();
+
+  const db = await getDb();
+  const [saved] = await db
+    .insert(s.bodyCompositionLogs)
+    .values({
+      userId: user.id,
+      date: input.date,
+      weightKg,
+      bodyFatPct,
+      muscleMassKg,
+      musclePct,
+      bodyWaterPct,
+      visceralFat,
+      boneMassKg,
+      bmrKcal,
+      metabolicAge,
+      bmi,
+      proteinPct,
+      subcutaneousFatPct,
+      extraMetricsJson: cleanExtra,
+      source,
+      notes,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [s.bodyCompositionLogs.userId, s.bodyCompositionLogs.date],
+      set: {
+        weightKg,
+        bodyFatPct,
+        muscleMassKg,
+        musclePct,
+        bodyWaterPct,
+        visceralFat,
+        boneMassKg,
+        bmrKcal,
+        metabolicAge,
+        bmi,
+        proteinPct,
+        subcutaneousFatPct,
+        extraMetricsJson: cleanExtra,
+        source,
+        notes,
+        updatedAt: now,
+      },
+    })
+    .returning({ id: s.bodyCompositionLogs.id });
+
+  // Si trae peso, sincronizamos el histórico de peso y el peso actual si es la fecha más reciente.
+  if (weightKg !== null) {
+    await db
+      .insert(s.bodyWeightLogs)
+      .values({ userId: user.id, date: input.date, weightKg })
+      .onConflictDoUpdate({
+        target: [s.bodyWeightLogs.userId, s.bodyWeightLogs.date],
+        set: { weightKg },
+      });
+    const [latestWeight] = await db
+      .select({ date: s.bodyWeightLogs.date })
+      .from(s.bodyWeightLogs)
+      .where(eq(s.bodyWeightLogs.userId, user.id))
+      .orderBy(desc(s.bodyWeightLogs.date))
+      .limit(1);
+    if (!latestWeight || input.date >= latestWeight.date) {
+      await db.update(s.users).set({ bodyWeightKg: weightKg }).where(eq(s.users.id, user.id));
+      updateTag(cacheTags.userProfile(user.id));
+    }
+    updateTag(cacheTags.goals(user.id));
+  }
+
+  updateTag(cacheTags.health(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true, id: saved.id };
+}
+
+export async function deleteBodyCompositionLog(id: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isDbId(id)) return { ok: false, error: "Registro no válido" };
+  const db = await getDb();
+  await db
+    .delete(s.bodyCompositionLogs)
+    .where(and(eq(s.bodyCompositionLogs.id, id), eq(s.bodyCompositionLogs.userId, user.id)));
+  updateTag(cacheTags.health(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export type SaveLabResultInput = {
+  id?: number | null;
+  date: string;
+  title: string;
+  labName?: string | null;
+  markers: s.LabMarkerEntry[];
+  summary?: string | null;
+  notes?: string | null;
+  source?: string;
+};
+
+export async function saveLabResult(
+  input: SaveLabResultInput,
+): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isValidISODate(input.date)) return { ok: false, error: "Fecha no válida" };
+  const title = stripNul(input.title ?? "").trim().slice(0, 120);
+  if (!title) return { ok: false, error: "Pon un título para la analítica (ej. Analítica general)" };
+
+  const markers = sanitizeLabMarkers(input.markers);
+  const summary = stripNul(input.summary ?? "").trim().slice(0, 1000) || null;
+  const notes = stripNul(input.notes ?? "").trim().slice(0, 1000) || null;
+  const labName = stripNul(input.labName ?? "").trim().slice(0, 100) || null;
+  if (markers.length === 0 && !summary && !notes) {
+    return { ok: false, error: "Añade al menos un marcador o un resumen de la analítica" };
+  }
+
+  const source =
+    input.source === "ai_document" || input.source === "ai_text" || input.source === "manual"
+      ? input.source
+      : "manual";
+  const now = new Date();
+  const db = await getDb();
+
+  let savedId: number;
+  if (isDbId(input.id)) {
+    const [updated] = await db
+      .update(s.labResults)
+      .set({
+        date: input.date,
+        title,
+        labName,
+        markersJson: markers,
+        summary,
+        notes,
+        source,
+        updatedAt: now,
+      })
+      .where(and(eq(s.labResults.id, input.id), eq(s.labResults.userId, user.id)))
+      .returning({ id: s.labResults.id });
+    if (!updated) return { ok: false, error: "Analítica no encontrada" };
+    savedId = updated.id;
+  } else {
+    const [inserted] = await db
+      .insert(s.labResults)
+      .values({
+        userId: user.id,
+        date: input.date,
+        title,
+        labName,
+        markersJson: markers,
+        summary,
+        notes,
+        source,
+        updatedAt: now,
+      })
+      .returning({ id: s.labResults.id });
+    savedId = inserted.id;
+  }
+
+  updateTag(cacheTags.health(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true, id: savedId };
+}
+
+export async function deleteLabResult(id: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isDbId(id)) return { ok: false, error: "Analítica no válida" };
+  const db = await getDb();
+  await db
+    .delete(s.labResults)
+    .where(and(eq(s.labResults.id, id), eq(s.labResults.userId, user.id)));
+  updateTag(cacheTags.health(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export type SaveHealthProtocolInput = {
+  id?: number | null;
+  name: string;
+  category: string;
+  dosage?: string | null;
+  schedule?: string | null;
+  startDate: string;
+  endDate?: string | null;
+  notes?: string | null;
+};
+
+export async function saveHealthProtocol(
+  input: SaveHealthProtocolInput,
+): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+  const user = await requireUser();
+  const name = stripNul(input.name ?? "").trim().slice(0, 100);
+  if (!name) return { ok: false, error: "Indica el nombre del suplemento o protocolo" };
+  if (!isValidISODate(input.startDate)) return { ok: false, error: "Fecha de inicio no válida" };
+  const endDate = input.endDate && input.endDate.trim() ? input.endDate.trim() : null;
+  if (endDate && !isValidISODate(endDate)) return { ok: false, error: "Fecha de fin no válida" };
+  if (endDate && endDate < input.startDate) {
+    return { ok: false, error: "La fecha de fin no puede ser anterior a la de inicio" };
+  }
+
+  const category = isProtocolCategory(input.category) ? input.category : "other";
+  const dosage = stripNul(input.dosage ?? "").trim().slice(0, 80) || null;
+  const schedule = stripNul(input.schedule ?? "").trim().slice(0, 80) || null;
+  const notes = stripNul(input.notes ?? "").trim().slice(0, 500) || null;
+  const now = new Date();
+  const db = await getDb();
+
+  let savedId: number;
+  if (isDbId(input.id)) {
+    const [updated] = await db
+      .update(s.healthProtocols)
+      .set({ name, category, dosage, schedule, startDate: input.startDate, endDate, notes, updatedAt: now })
+      .where(and(eq(s.healthProtocols.id, input.id), eq(s.healthProtocols.userId, user.id)))
+      .returning({ id: s.healthProtocols.id });
+    if (!updated) return { ok: false, error: "Protocolo no encontrado" };
+    savedId = updated.id;
+  } else {
+    const [inserted] = await db
+      .insert(s.healthProtocols)
+      .values({
+        userId: user.id,
+        name,
+        category,
+        dosage,
+        schedule,
+        startDate: input.startDate,
+        endDate,
+        notes,
+        updatedAt: now,
+      })
+      .returning({ id: s.healthProtocols.id });
+    savedId = inserted.id;
+  }
+
+  updateTag(cacheTags.health(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true, id: savedId };
+}
+
+export async function toggleHealthProtocolEnd(
+  id: number,
+  endDate: string | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isDbId(id)) return { ok: false, error: "Protocolo no válido" };
+  if (endDate !== null && !isValidISODate(endDate)) return { ok: false, error: "Fecha no válida" };
+  const db = await getDb();
+  await db
+    .update(s.healthProtocols)
+    .set({ endDate, updatedAt: new Date() })
+    .where(and(eq(s.healthProtocols.id, id), eq(s.healthProtocols.userId, user.id)));
+  updateTag(cacheTags.health(user.id));
+  updateTag(cacheTags.coach(user.id));
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteHealthProtocol(id: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!isDbId(id)) return { ok: false, error: "Protocolo no válido" };
+  const db = await getDb();
+  await db
+    .delete(s.healthProtocols)
+    .where(and(eq(s.healthProtocols.id, id), eq(s.healthProtocols.userId, user.id)));
+  updateTag(cacheTags.health(user.id));
+  updateTag(cacheTags.coach(user.id));
   refresh();
   return { ok: true };
 }
