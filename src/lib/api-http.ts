@@ -56,6 +56,7 @@ export const ROUTES: Route[] = [
   { method: "PUT", path: "plan", tool: "set_plan", summary: "Crear o actualizar el plan semanal" },
   { method: "PUT", path: "plan/day", tool: "set_plan_day", summary: "Definir qué toca un día del plan" },
   { method: "GET", path: "analytics", tool: "get_analytics", summary: "Análisis de entrenamiento" },
+  { method: "GET", path: "health", tool: "get_health_history", summary: "Historial de salud: báscula, analíticas, protocolos y bienestar reciente" },
   { method: "GET", path: "meta", tool: "get_meta", summary: "Valores válidos de músculo y material" },
   { method: "GET", path: "exercises", tool: "search_exercises", summary: "Buscar ejercicios" },
   { method: "POST", path: "exercises", tool: "create_exercise", summary: "Crear un ejercicio propio" },

@@ -27,6 +27,7 @@ describe("mcp-guide", () => {
   it("buildMcpGuideMarkdown and buildMcpStarterPrompt render clean URLs", () => {
     const guide = buildMcpGuideMarkdown("https://gym.example.com/");
     expect(guide).toContain("https://gym.example.com/api/mcp");
+    expect(guide).toContain("get_health_history");
     expect(guide).toContain("workout_reminder");
     expect(guide).toContain("meal_reminder");
     expect(guide).toContain("daily_briefing");
