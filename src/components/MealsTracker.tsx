@@ -182,66 +182,53 @@ export function MealsTracker({
           </div>
         </div>
 
-        {/* Barra protagonista de Proteína */}
-        <div className="rounded-2xl border border-line bg-surface p-3.5">
-          <div className="mb-1.5 flex items-baseline justify-between gap-2">
-            <span className="font-display text-sm font-bold text-fg">Proteína</span>
-            <span className="text-xs font-semibold tabular">
-              <span className="text-fg">{totals.proteinG}</span>
-              <span className="text-muted"> / {targets.proteinG} g</span>
-              {proteinMissing > 0 ? (
-                <span className="ml-1.5 text-accent-text">· faltan {proteinMissing} g</span>
-              ) : (
-                <span className="ml-1.5 text-good">· objetivo cumplido ✓</span>
-              )}
-            </span>
-          </div>
-          <div className="h-3 overflow-hidden rounded-full bg-card-2">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{ width: `${proteinPct}%`, background: "var(--series-2)" }}
-            />
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-            <div>
-              <div className="mb-1 flex justify-between text-muted tabular">
-                <span>Carbohidratos</span>
-                <span>
-                  {totals.carbsG}/{targets.carbsG} g
-                </span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-card-2">
-                <div className="h-full rounded-full bg-accent" style={{ width: `${carbsPct}%` }} />
-              </div>
-            </div>
-            <div>
-              <div className="mb-1 flex justify-between text-muted tabular">
-                <span>Grasas</span>
-                <span>
-                  {totals.fatG}/{targets.fatG} g
-                </span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-card-2">
-                <div className="h-full rounded-full bg-periwinkle" style={{ width: `${fatPct}%` }} />
-              </div>
-            </div>
-          </div>
+        {/* 3 tarjetas de macros con anillos SVG */}
+        <div className="grid grid-cols-3 gap-2">
+          <MacroRingCard
+            label="Proteína"
+            currentG={totals.proteinG}
+            targetG={targets.proteinG}
+            pct={proteinPct}
+            color="var(--series-2)"
+            featured
+          />
+          <MacroRingCard
+            label="Carbs"
+            currentG={totals.carbsG}
+            targetG={targets.carbsG}
+            pct={carbsPct}
+            color="var(--accent)"
+          />
+          <MacroRingCard
+            label="Grasas"
+            currentG={totals.fatG}
+            targetG={targets.fatG}
+            pct={fatPct}
+            color="var(--periwinkle)"
+          />
         </div>
 
-        <p className="text-center text-xs text-muted">
-          {remainingTarget >= 0 ? (
-            <>
-              Te quedan <strong className="text-fg tabular">{remainingTarget.toLocaleString("es-ES")} kcal</strong> para tu meta de{" "}
-              {targets.goalLabel.toLowerCase()}.
-            </>
-          ) : (
-            <>
-              Has superado tu referencia diaria en{" "}
-              <strong className="text-warn tabular">{Math.abs(remainingTarget).toLocaleString("es-ES")} kcal</strong>.
-            </>
-          )}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1 text-xs text-muted">
+          <span>
+            {proteinMissing > 0 ? (
+              <>
+                Faltan <strong className="font-semibold text-accent-text tabular">{proteinMissing} g</strong> de proteína
+              </>
+            ) : (
+              <strong className="font-semibold text-good">Proteína cumplida ✓</strong>
+            )}
+          </span>
+          <span
+            className={cx(
+              "font-semibold tabular",
+              remainingTarget >= 0 ? "text-fg" : "text-warn",
+            )}
+          >
+            {remainingTarget >= 0
+              ? `${remainingTarget.toLocaleString("es-ES")} kcal rest.`
+              : `+${Math.abs(remainingTarget).toLocaleString("es-ES")} kcal`}
+          </span>
+        </div>
       </Card>
 
       {/* Selector de método de registro */}
@@ -848,6 +835,89 @@ export function MealsTracker({
           </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+const MACRO_RING_RADIUS = 22;
+const MACRO_RING_CIRCUMFERENCE = 2 * Math.PI * MACRO_RING_RADIUS;
+
+function MacroRingCard({
+  label: title,
+  currentG,
+  targetG,
+  pct,
+  color,
+  featured = false,
+}: {
+  label: string;
+  currentG: number;
+  targetG: number;
+  pct: number;
+  color: string;
+  featured?: boolean;
+}) {
+  const clampedPct = Math.max(0, Math.min(100, pct));
+  const dashOffset = MACRO_RING_CIRCUMFERENCE - (clampedPct / 100) * MACRO_RING_CIRCUMFERENCE;
+  const formattedCurrent = Number.isInteger(currentG)
+    ? String(currentG)
+    : currentG.toFixed(1).replace(/\.0$/, "");
+
+  return (
+    <div
+      className={cx(
+        "flex flex-col justify-between rounded-2xl border bg-surface p-2.5 text-center",
+        featured ? "border-[var(--series-2)]" : "border-line",
+      )}
+    >
+      <span
+        className={cx(
+          "truncate text-xs",
+          featured ? "font-display font-bold text-fg" : "font-semibold text-muted",
+        )}
+      >
+        {title}
+      </span>
+
+      <div
+        role="progressbar"
+        aria-label={title}
+        aria-valuenow={clampedPct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="relative mx-auto my-2 flex h-14 w-14 items-center justify-center"
+      >
+        <svg className="h-14 w-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
+          <circle
+            cx="28"
+            cy="28"
+            r={MACRO_RING_RADIUS}
+            fill="none"
+            stroke="var(--card-2)"
+            strokeWidth="5.5"
+          />
+          <circle
+            cx="28"
+            cy="28"
+            r={MACRO_RING_RADIUS}
+            fill="none"
+            stroke={color}
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            strokeDasharray={MACRO_RING_CIRCUMFERENCE}
+            strokeDashoffset={dashOffset}
+            className="transition-[stroke-dashoffset] duration-300"
+          />
+        </svg>
+        <span className="absolute text-xs font-bold tabular text-fg">{clampedPct}%</span>
+      </div>
+
+      <div>
+        <div className="font-display text-sm font-bold leading-tight tabular text-fg">
+          {formattedCurrent} g
+        </div>
+        <div className="text-[11px] tabular text-muted">de {targetG} g</div>
+      </div>
     </div>
   );
 }
