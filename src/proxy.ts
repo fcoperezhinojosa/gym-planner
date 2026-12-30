@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE, verifySession } from "@/lib/session";
+import { SESSION_COOKIE, verifySession } from "./lib/session";
 
 const AUTH_PAGES = ["/login", "/registro"];
 
@@ -24,5 +24,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/|api/|favicon.ico|icon|manifest.webmanifest|sw.js|.*\\.(?:png|jpg|svg|ico)$).*)"],
+  matcher: ["/((?!_next/|api/|favicon.ico|icon|manifest.webmanifest|sw.js|exercises-3d/|licenses/|.*\\.(?:png|jpg|svg|ico)$).*)"],
 };

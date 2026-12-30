@@ -4,6 +4,7 @@ import demos from "../data/exercises-3d.json";
 import catalog from "../data/exercises.json";
 import { exerciseDemo, exerciseVisuals } from "../src/lib/exercise-demos";
 import { exerciseImage, IMAGE_BASE } from "../src/lib/labels";
+import { config } from "../src/proxy";
 import { SPLIT_BLUEPRINTS } from "../src/lib/onboarding-templates";
 
 describe("demostraciones 3D", () => {
@@ -35,5 +36,13 @@ describe("demostraciones 3D", () => {
     expect(notice).toContain("Copyright (c) 2026 Mustafa Cihat Aykaş");
     expect(notice).toContain("Copyright (c) 2026 devteamdrew");
     expect(notice).toContain(fs.readFileSync("src/vendor/talktofit-player/LICENSE", "utf8").trim());
+  });
+
+  it("las imágenes y la licencia se sirven sin sesión; las páginas siguen protegidas", () => {
+    const guarded = (path: string) => new RegExp(`^${config.matcher[0]}$`).test(path);
+    expect(guarded(exerciseDemo("Barbell_Squat")!.stills[0])).toBe(false);
+    expect(guarded("/licenses/talktofit-3d-exercises.txt")).toBe(false);
+    expect(guarded("/ejercicios/Barbell_Squat")).toBe(true);
+    expect(guarded("/rutinas")).toBe(true);
   });
 });
