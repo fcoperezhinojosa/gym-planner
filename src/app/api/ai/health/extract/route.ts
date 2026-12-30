@@ -42,7 +42,6 @@ const scaleExtractionSchema = z.object({
         value: z.string().describe("Valor con unidad si aplica"),
       }),
     )
-    .max(10)
     .describe("Otras métricas adicionales presentes en la báscula que no encajen en los campos estándar"),
   notes: z.string().nullable().describe("Breve observación si hay algo destacable o dudoso en la lectura"),
 });
@@ -71,8 +70,8 @@ const labExtractionSchema = z.object({
     .array(
       z.object({
         name: z.string().describe("Nombre del biomarcador en español (ej. 'Vitamina D (25-OH)', 'Creatinina', 'Colesterol LDL')"),
-        value: z.number().describe("Valor numérico del resultado"),
-        unit: z.string().describe("Unidad de medida (ej. 'ng/mL', 'mg/dL', 'U/L', 'g/dL', '%')"),
+        value: z.number().describe("Valor numérico del resultado (solo marcadores numéricos)"),
+        unit: z.string().nullable().describe("Unidad de medida (ej. 'ng/mL', 'mg/dL', 'UI/L', '%'), o null si es un índice sin unidad"),
         refMin: z.number().nullable().describe("Límite inferior del rango de referencia si es numérico; si no, null"),
         refMax: z.number().nullable().describe("Límite superior del rango de referencia si es numérico; si no, null"),
         refText: z.string().nullable().describe("Texto literal del rango de referencia (ej. '30 - 100' o '< 200')"),
@@ -82,8 +81,7 @@ const labExtractionSchema = z.object({
           .nullable()
           .describe("Categoría breve (ej. 'hematologia', 'lipidos', 'renal', 'hepatico', 'vitaminas', 'hormonas', 'metabolismo', 'otros')"),
       }),
-    )
-    .max(100),
+    ),
 });
 
 export async function POST(req: Request) {
@@ -167,11 +165,12 @@ export async function POST(req: Request) {
         model,
         instructions,
         messages: [{ role: "user", content: promptParts }],
+        maxOutputTokens: 2048,
         output: Output.object({ schema: scaleExtractionSchema }),
       });
 
       const extraMetrics: Record<string, string> = {};
-      for (const item of output.extraMetrics ?? []) {
+      for (const item of (output.extraMetrics ?? []).slice(0, 12)) {
         const k = item.name.trim().slice(0, 60);
         const v = item.value.trim().slice(0, 60);
         if (k && v) extraMetrics[k] = v;
@@ -205,9 +204,10 @@ export async function POST(req: Request) {
     // kind === "lab"
     const instructions = [
       "Eres un asistente especializado en estructurar analíticas médicas y de sangre para seguimiento deportivo y de salud.",
-      "Extrae TODOS los biomarcadores numéricos que aparezcan en tablas, listas o texto libre (perfil lipídico, glucosa, índices como resistencia insulínica o FLI, transaminasas, creatinina, filtrado glomerular, hemograma completo, vitaminas, hormonas, etc.) con su valor exacto, unidad y rango de referencia.",
+      "Extrae TODOS los biomarcadores numéricos que aparezcan en tablas, listas o texto libre (perfil lipídico, glucosa, índices como resistencia insulínica o FLI, transaminasas, creatinina, filtrado glomerular, hemograma completo, vitaminas, hormonas, densidad/pH de orina, etc.) con su valor numérico exacto, unidad (o null si no tiene unidad) y rango de referencia.",
+      "En 'markers' incluye SOLO marcadores con valor numérico; omite valores cualitativos como 'NEGATIVO' o 'normal' sin número y resúmelos en 'notes'.",
       "Si el documento incluye fecha de toma de muestra o informe en formato DD/MM/YYYY, conviértela a YYYY-MM-DD (prioriza la fecha de toma de muestra).",
-      "Si hay información de contexto (ayuno, entreno, suplementos o creatina pausada, análisis de orina, antecedentes o plan de acción), inclúyela sintetizada en 'notes' y las conclusiones principales en 'summary'.",
+      "Si hay información de contexto (ayuno, entreno, suplementos o creatina pausada, análisis de orina cualitativo, antecedentes o plan de acción), inclúyela sintetizada en 'notes' y las conclusiones principales en 'summary'.",
       "Nunca inventes valores ni rangos. Si el rango es de un solo lado (ej. '< 200' o '≥ 90'), pon el límite correspondiente y el texto en refText.",
       "Responde siempre en español y sin diagnósticos médicos alarmistas.",
     ].join(" ");
@@ -225,6 +225,7 @@ export async function POST(req: Request) {
       model,
       instructions,
       messages: [{ role: "user", content: promptParts }],
+      maxOutputTokens: 4096,
       output: Output.object({ schema: labExtractionSchema }),
     });
 
@@ -244,6 +245,7 @@ export async function POST(req: Request) {
       },
     });
   } catch (err) {
+    console.error("[api/ai/health/extract] failed:", err);
     const formatted = formatAiError(err);
     return Response.json({ error: formatted.message }, { status: formatted.status });
   }
