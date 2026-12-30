@@ -17,10 +17,12 @@ import {
   updateRoutineApi,
 } from "./api-core";
 import { revalidateTag } from "next/cache";
-import { getDb } from "@/db";
+import { and, desc, eq, gte } from "drizzle-orm";
+import { getDb, schema as s } from "@/db";
 import { cacheTags } from "./cache-tags";
 import { listMealsForDate } from "./data";
-import { isValidISODate, todayISO } from "./dates";
+import { addDays, isValidISODate, todayISO } from "./dates";
+import { getHealthHistoryBundle } from "./health-history-db";
 import { isMealType, summarizeDailyMeals } from "./meals";
 import { insertMealDb } from "./meals-db";
 import { isDbId, parseNum } from "./parse";
@@ -307,6 +309,52 @@ export const TOOLS: Tool[] = [
       revalidateTag(cacheTags.energy(principal.user.id), "max");
       revalidateTag(cacheTags.coach(principal.user.id), "max");
       return { ok: true, date, totals: sum };
+    },
+  },
+  {
+    name: "get_health_history",
+    description:
+      "Historial de salud del usuario: lecturas de báscula inteligente (peso, grasa, músculo, agua/hidratación), analíticas de sangre/médicas con biomarcadores, protocolos/suplementación (creatina, ayuno…) y registros recientes de bienestar (enfermedad, cansancio, energía y síntomas).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        wellbeingDays: {
+          type: "integer",
+          minimum: 7,
+          maximum: 90,
+          description: "Días recientes de registros de bienestar a incluir (por defecto 30).",
+        },
+      },
+    },
+    write: false,
+    run: async (a, { principal }) => {
+      const days = Math.min(90, Math.max(7, Math.round(numOf(a.wellbeingDays, "wellbeingDays") ?? 30)));
+      const today = todayISO(new Date(), principal.user.timeZone);
+      const from = addDays(today, -(days - 1));
+      const db = await getDb();
+      const [bundle, wellbeingRows] = await Promise.all([
+        getHealthHistoryBundle(principal.user.id),
+        db
+          .select({
+            date: s.wellbeingLogs.date,
+            status: s.wellbeingLogs.status,
+            energy: s.wellbeingLogs.energy,
+            tags: s.wellbeingLogs.tags,
+            severity: s.wellbeingLogs.severity,
+            notes: s.wellbeingLogs.notes,
+          })
+          .from(s.wellbeingLogs)
+          .where(and(eq(s.wellbeingLogs.userId, principal.user.id), gte(s.wellbeingLogs.date, from)))
+          .orderBy(desc(s.wellbeingLogs.date)),
+      ]);
+      return {
+        today,
+        wellbeingRange: { from, to: today, days },
+        bodyCompositions: bundle.bodyCompositions,
+        labResults: bundle.labResults,
+        protocols: bundle.protocols,
+        recentWellbeing: wellbeingRows,
+      };
     },
   },
 ];
