@@ -64,7 +64,7 @@ export function TodayWellbeingCard({
     ? "bg-warn"
     : statusMeta?.isPositive
       ? "bg-good"
-      : "bg-accent";
+      : "bg-[var(--hoy-wb-accent)]";
 
   return (
     <>
@@ -72,15 +72,17 @@ export function TodayWellbeingCard({
         type="button"
         onClick={() => setOpen(true)}
         aria-label={log ? `Bienestar de hoy: ${statusMeta?.label}. Editar` : "Bienestar de hoy: sin registrar. Registrar"}
-        className="flex min-h-[144px] w-full cursor-pointer flex-col justify-between rounded-[22px] border border-line bg-card p-3.5 text-left transition hover:border-accent/40 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
+        className="flex min-h-[144px] w-full cursor-pointer flex-col justify-between rounded-[22px] border border-[var(--hoy-wb-border)] bg-[var(--hoy-wb-bg)] p-3.5 text-left transition hover:border-[var(--hoy-wb-accent)]/50 active:scale-[.99] md:min-h-[164px] md:rounded-[26px] md:p-[18px]"
       >
         <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-[13px] font-semibold text-muted">Cómo estás</span>
+          <span className="text-[13px] font-semibold text-[var(--hoy-wb-ink)]">Cómo estás</span>
           <span
             aria-hidden="true"
             className={cx(
               "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full md:h-8 md:w-8",
-              log ? "border border-line bg-surface text-fg" : "bg-accent text-accent-fg",
+              log
+                ? "border border-[var(--hoy-wb-border)] bg-card/70 text-[var(--hoy-wb-ink)]"
+                : "bg-[var(--hoy-wb-accent)] text-white",
             )}
           >
             {log ? <EditIcon /> : <PlusIcon />}
@@ -92,7 +94,7 @@ export function TodayWellbeingCard({
             <span className="block font-display text-[17px] font-bold leading-snug text-fg md:text-[19px]">
               ¿Qué tal hoy?
             </span>
-            <p className="text-[11px] leading-tight text-muted md:text-xs">
+            <p className="text-[11px] leading-tight text-[var(--hoy-wb-sub)] md:text-xs">
               Energía, hábitos o salud
             </p>
           </div>
@@ -109,7 +111,7 @@ export function TodayWellbeingCard({
               </span>
             </div>
             {summaryText && (
-              <p className="line-clamp-2 text-[11px] leading-tight text-muted md:text-xs">
+              <p className="line-clamp-2 text-[11px] leading-tight text-[var(--hoy-wb-sub)] md:text-xs">
                 {summaryText}
               </p>
             )}
@@ -117,7 +119,7 @@ export function TodayWellbeingCard({
         )}
 
         <div className="flex w-full items-center justify-between gap-1.5 pt-1">
-          <span className="text-[11px] font-semibold text-muted">Energía</span>
+          <span className="text-[11px] font-semibold text-[var(--hoy-wb-sub)]">Energía</span>
           <div className="flex items-center gap-1.5">
             <span
               role="img"
@@ -129,12 +131,12 @@ export function TodayWellbeingCard({
                   key={n}
                   className={cx(
                     "h-2 w-2 rounded-full md:h-2.5 md:w-2.5",
-                    energy !== null && n <= energy ? filledDotClass : "bg-card-2",
+                    energy !== null && n <= energy ? filledDotClass : "bg-[var(--hoy-wb-dot-empty)]",
                   )}
                 />
               ))}
             </span>
-            <span className="text-[11px] font-semibold text-muted tabular">
+            <span className="text-[11px] font-semibold text-[var(--hoy-wb-sub)] tabular">
               {energy !== null ? `${energy}/5` : "—/5"}
             </span>
           </div>
