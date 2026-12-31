@@ -527,6 +527,8 @@ export function HeroAppCarousel() {
 
   useEffect(() => {
     if (paused) return;
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (mq?.matches) return;
     const id = window.setInterval(() => {
       setDirection(1);
       setActive((prev) => (prev + 1) % SLIDES.length);
@@ -653,6 +655,38 @@ export function HeroAppCarousel() {
             </div>
           );
         })}
+      </div>
+
+      {/* Selector conectado de pantallas (accesible por teclado y tacto) */}
+      <div className="mt-4 flex justify-center px-4">
+        <div
+          className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-3xl bg-card-2/85 p-1 backdrop-blur-md sm:rounded-full"
+          role="tablist"
+          aria-label="Vistas de la aplicación"
+        >
+          {SLIDES.map((slide, i) => {
+            const isActive = i === active;
+            return (
+              <button
+                key={slide.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  setDirection(i >= active ? 1 : -1);
+                  setActive(i);
+                }}
+                className={
+                  isActive
+                    ? "whitespace-nowrap rounded-full bg-card px-3 py-1.5 text-xs font-semibold text-fg shadow-xs transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-3.5 sm:text-sm"
+                    : "whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-muted transition-colors duration-150 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-3.5 sm:text-sm"
+                }
+              >
+                {slide.pill}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

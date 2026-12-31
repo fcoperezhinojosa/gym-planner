@@ -13,15 +13,13 @@ type ToneId = "tough" | "funny" | "hype" | "rest";
 const TONES: {
   id: ToneId;
   label: string;
-  emoji: string;
   desc: string;
   emblem: { kind: "celebration"; id: CelebrationAnimationId } | { kind: "rest"; id: RestAnimationId };
   messages: { slot: string; title: string; body: string }[];
 }[] = [
   {
     id: "tough",
-    label: "Cañero sin excusas",
-    emoji: "🔥",
+    label: "Cañero",
     desc: "Para cuando tu cerebro intenta negociar con el sofá y necesitas una colleja cariñosa.",
     emblem: { kind: "celebration", id: "escaped-matrix" },
     messages: [
@@ -44,8 +42,7 @@ const TONES: {
   },
   {
     id: "funny",
-    label: "Humor gymbro",
-    emoji: "😂",
+    label: "Gymbro",
     desc: "Frases míticas, guiños a pelis y memes para empezar la sesión con una sonrisa.",
     emblem: { kind: "celebration", id: "absolute-cinema" },
     messages: [
@@ -68,8 +65,7 @@ const TONES: {
   },
   {
     id: "hype",
-    label: "Motivación a tope",
-    emoji: "⚡",
+    label: "A tope",
     desc: "Buena vibra y energía positiva para disfrutar la sesión sin presión innecesaria.",
     emblem: { kind: "celebration", id: "champion-belt" },
     messages: [
@@ -93,7 +89,6 @@ const TONES: {
   {
     id: "rest",
     label: "Entre series",
-    emoji: "⏱️",
     desc: "Mientras corre el temporizador de descanso, Gym Planner te acompaña con animaciones hasta los últimos 5 s.",
     emblem: { kind: "rest", id: "hydrate" },
     messages: [
@@ -140,10 +135,14 @@ export function MotivationShowcase() {
   const activeCeleb = CHALLENGE_EMBLEMS[celebIdx];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      {/* Selector + tarjetas de notificaciones */}
-      <div className="rounded-3xl border border-line bg-card p-6 shadow-sm lg:col-span-7">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Tono de mensajes">
+    <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
+      {/* Izquierda: selector segmentado + stream limpio separado por hairlines */}
+      <div className="lg:col-span-7">
+        <div
+          className="inline-flex flex-wrap rounded-full bg-card-2 p-1"
+          role="tablist"
+          aria-label="Tono de mensajes"
+        >
           {TONES.map((tone) => {
             const isActive = tone.id === toneId;
             return (
@@ -155,80 +154,81 @@ export function MotivationShowcase() {
                 onClick={() => setToneId(tone.id)}
                 className={
                   isActive
-                    ? "inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-fg shadow-sm transition-all"
-                    : "inline-flex items-center gap-1.5 rounded-xl bg-card-2 px-3.5 py-2 text-xs font-semibold text-muted transition-colors hover:text-fg"
+                    ? "rounded-full bg-card px-4 py-2 text-sm font-semibold text-fg shadow-xs transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    : "rounded-full px-4 py-2 text-sm font-medium text-muted transition-colors duration-150 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 }
               >
-                <span>{tone.emoji}</span>
-                <span>{tone.label}</span>
+                {tone.label}
               </button>
             );
           })}
         </div>
 
-        <div className="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-surface/80 p-3.5">
+        <div className="mt-6 flex items-center gap-4 border-b border-line pb-6">
           <div className="shrink-0">
             {active.emblem.kind === "celebration" ? (
-              <CelebrationEmblem id={active.emblem.id} className="h-[68px] w-[68px]" />
+              <CelebrationEmblem id={active.emblem.id} className="h-16 w-16" />
             ) : (
-              <RestEmblem id={active.emblem.id} className="h-[68px] w-[68px]" />
+              <RestEmblem id={active.emblem.id} className="h-16 w-16" />
             )}
           </div>
-          <p className="text-sm leading-relaxed text-muted">{active.desc}</p>
+          <p className="text-base leading-relaxed text-muted">{active.desc}</p>
         </div>
 
-        <div className="mt-4 space-y-3">
+        <div className="divide-y divide-line">
           {active.messages.map((msg) => (
-            <div
-              key={msg.title}
-              className="rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-accent/40"
-            >
-              <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-muted">
-                <span className="inline-flex items-center gap-1.5">
+            <div key={msg.title} className="py-5">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-sm text-muted">
+                <span className="inline-flex items-center gap-2 font-medium text-fg">
                   <img src="/icon.svg" alt="" className="h-4 w-4 rounded" />
                   Gym Planner
                 </span>
-                <span>{msg.slot}</span>
+                <span className="tabular">{msg.slot}</span>
               </div>
-              <p className="font-display text-sm font-bold text-fg">{msg.title}</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted">{msg.body}</p>
+              <p className="font-display text-base font-bold text-fg">{msg.title}</p>
+              <p className="mt-1 text-base leading-relaxed text-muted">{msg.body}</p>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Tarjeta de Reto semanal + Celebraciones animadas */}
-      <div className="flex flex-col justify-between rounded-3xl border border-line bg-navy p-6 text-white shadow-sm lg:col-span-5">
-        <div>
-          <div className="flex items-start justify-between gap-3">
+      {/* Derecha: Escenario Atmospheric Glass para El Reto Semanal */}
+      <div className="relative overflow-hidden rounded-[1.75rem] bg-[#0b1228] p-7 text-[#edf2ff] shadow-[0_28px_60px_-24px_rgba(11,18,40,0.45)] sm:p-8 lg:col-span-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(75% 55% at 88% 12%, rgba(47, 85, 244, 0.34), transparent 72%), radial-gradient(65% 55% at 10% 90%, rgba(16, 185, 129, 0.2), transparent 72%)",
+          }}
+        />
+
+        <div className="relative flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-4">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-periwinkle">
-                🏆 El reto semanal
-              </span>
-              <h3 className="mt-3 font-display text-2xl font-bold leading-tight">
+              <h3 className="font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-white">
                 Cumple tu semana. Protege tu racha.
               </h3>
+              <p className="mt-3 text-sm leading-relaxed text-[#b2bee0]">
+                Cada sesión cerrada desbloquea una celebración animada como{" "}
+                <strong className="font-semibold text-white">{activeCeleb.label}</strong>. Toca el emblema para ver otra.
+              </p>
             </div>
             <button
               type="button"
               onClick={() => setCelebIdx((i) => (i + 1) % CHALLENGE_EMBLEMS.length)}
-              title="Ver otra animación de celebración"
-              className="group shrink-0 rounded-2xl p-1 transition-transform hover:scale-105"
+              aria-label={`Cambiar celebración animada (actual: ${activeCeleb.label})`}
+              className="shrink-0 rounded-2xl bg-white/[0.06] p-1.5 ring-1 ring-white/[0.12] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-periwinkle"
             >
-              <CelebrationEmblem id={activeCeleb.id} className="h-[88px] w-[88px]" />
+              <CelebrationEmblem id={activeCeleb.id} className="h-[84px] w-[84px]" />
             </button>
           </div>
 
-          <p className="mt-2 text-sm leading-relaxed text-white/75">
-            Cada sesión cerrada desbloquea una celebración animada (sí, con guiños a <strong className="text-white">{activeCeleb.label}</strong> y
-            más). Toca el emblema para ver otra.
-          </p>
-
-          {/* Barra de semana */}
-          <div className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-semibold text-white/80">Progreso de esta semana</span>
-              <span className="font-mono text-xs font-bold text-good tabular">4 / 5 sesiones · 80 %</span>
+          {/* Lente de cristal con progreso semanal */}
+          <div className="mt-7 rounded-2xl border border-white/[0.12] bg-white/[0.06] p-5 backdrop-blur-xl">
+            <div className="mb-3.5 flex items-center justify-between text-sm">
+              <span className="font-medium text-white/85">Progreso semanal</span>
+              <span className="font-semibold text-[#6ee7b7] tabular">4 / 5 sesiones · 80 %</span>
             </div>
             <div className="grid grid-cols-7 gap-1.5">
               {WEEK_DAYS.map((d) => (
@@ -236,29 +236,29 @@ export function MotivationShowcase() {
                   <div
                     className={
                       d.status === "done"
-                        ? "flex h-9 w-9 items-center justify-center rounded-xl bg-good/20 font-mono text-xs font-bold text-good ring-1 ring-good/40"
+                        ? "flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400/20 text-sm font-bold text-[#6ee7b7] ring-1 ring-emerald-400/40"
                         : d.status === "today"
-                          ? "flex h-9 w-9 items-center justify-center rounded-xl bg-accent font-mono text-xs font-bold text-white shadow-md ring-2 ring-periwinkle"
-                          : "flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 font-mono text-xs font-medium text-white/50"
+                          ? "flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-sm font-bold text-white shadow-md ring-2 ring-periwinkle"
+                          : "flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-sm font-medium text-white/55"
                     }
                   >
                     {d.status === "done" ? "✓" : d.day}
                   </div>
-                  <span className="truncate text-[10px] text-white/60">{d.day}</span>
+                  <span className="text-xs text-white/60">{d.day}</span>
                 </div>
               ))}
             </div>
           </div>
-        </div>
 
-        <div className="mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-5">
-          <div className="rounded-xl bg-white/5 p-3">
-            <div className="font-mono text-xl font-bold text-white tabular">12 días</div>
-            <div className="text-xs text-white/65">Racha cumpliendo el plan</div>
-          </div>
-          <div className="rounded-xl bg-white/5 p-3">
-            <div className="font-mono text-xl font-bold text-periwinkle tabular">12+</div>
-            <div className="text-xs text-white/65">Animaciones de cierre y descanso</div>
+          <div className="mt-6 grid grid-cols-2 divide-x divide-white/[0.12] border-t border-white/[0.12] pt-5">
+            <div className="pr-4">
+              <div className="font-display text-2xl font-bold text-white tabular">12 días</div>
+              <div className="mt-0.5 text-sm text-[#a9b5d6]">Racha cumpliendo el plan</div>
+            </div>
+            <div className="pl-5">
+              <div className="font-display text-2xl font-bold text-periwinkle tabular">12+</div>
+              <div className="mt-0.5 text-sm text-[#a9b5d6]">Animaciones de cierre y descanso</div>
+            </div>
           </div>
         </div>
       </div>

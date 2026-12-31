@@ -21,33 +21,28 @@ export const metadata: Metadata = {
 
 const CORE_FEATURES: readonly {
   emblem: RestAnimationId;
-  badge: string;
   title: string;
   desc: string;
 }[] = [
   {
     emblem: "stopwatch",
-    badge: "Planificación flexible",
     title: "Plan semanal con rotación A/B",
-    desc: "Alterna ciclos de 1 a 8 semanas combinando gimnasio, actividades (pádel, correr, bici…) y descansos. Cambia un día suelto sin romper el resto del plan.",
+    desc: "Alterna ciclos de 1 a 8 semanas combinando gimnasio, pádel, correr o bici. Cambia un día suelto sin romper el resto del plan.",
   },
   {
     emblem: "hotiron",
-    badge: "Sin límites",
     title: "~870 ejercicios y pesos inteligentes",
-    desc: "Catálogo completo con músculo y material, más tus propios ejercicios. Cambias el peso de una serie y se propaga a las iguales sin destrozar pirámides.",
+    desc: "Catálogo completo por músculo y material, más tus propios ejercicios. Cambias el peso de una serie y se propaga a las iguales sin destrozar pirámides.",
   },
   {
     emblem: "music",
-    badge: "Hecho para el gym",
-    title: "Funciona sin cobertura + pastilla flotante",
-    desc: "Pesos prellenados de tu última vez, modo offline en el sótano del gimnasio y temporizador de descanso flotante sobre YouTube o Spotify en Android.",
+    title: "Sin cobertura y con pastilla flotante",
+    desc: "Pesos prellenados de tu última sesión, modo offline en el sótano del gimnasio y temporizador flotante sobre YouTube o Spotify en Android.",
   },
   {
     emblem: "crown",
-    badge: "Analítica útil",
-    title: "Volumen, 1RM, calorías y progreso real",
-    desc: "Días entrenados frente a lo planificado, series por grupo muscular, estimación de 1RM, kcal por semana (MET) y evolución por ejercicio.",
+    title: "Volumen, 1RM y progreso real",
+    desc: "Días entrenados frente a lo planificado, series por grupo muscular, estimación de 1RM, kcal por semana y evolución por ejercicio.",
   },
 ];
 
@@ -55,234 +50,237 @@ const LIGHT_THEME_VARS: CSSProperties = {
   colorScheme: "light",
   ["--bg" as string]: "#f8f9fd",
   ["--card" as string]: "#ffffff",
-  ["--card-2" as string]: "#eef1fa",
-  ["--surface" as string]: "#f5f7fd",
-  ["--border" as string]: "#e6eaf5",
+  ["--card-2" as string]: "#e9eef9",
+  ["--surface" as string]: "#f2f5fc",
+  ["--border" as string]: "#e2e8f5",
   ["--fg" as string]: "#0e1530",
-  ["--muted" as string]: "#5b6278",
+  ["--muted" as string]: "#525b75",
   ["--accent" as string]: "#2f55f4",
   ["--accent-text" as string]: "#2f55f4",
   ["--accent-fg" as string]: "#ffffff",
   ["--accent-soft" as string]: "#e4e9ff",
-  ["--accent-ink" as string]: "#26337a",
-  ["--navy" as string]: "#101a3d",
+  ["--accent-ink" as string]: "#233282",
+  ["--navy" as string]: "#0b1228",
   ["--periwinkle" as string]: "#a9baff",
   ["--mint" as string]: "#ddf3e6",
-  ["--mint-ink" as string]: "#1f5a3a",
-  ["--good" as string]: "#16a34a",
+  ["--mint-ink" as string]: "#165233",
+  ["--good" as string]: "#15803d",
   ["--warn" as string]: "#b45309",
   ["--warn-soft" as string]: "#fef3c7",
   ["--danger" as string]: "#dc2626",
   ["--series-1" as string]: "#2f55f4",
   ["--series-2" as string]: "#10b981",
-  ["--grid" as string]: "#e6eaf5",
+  ["--grid" as string]: "#e2e8f5",
 };
 
 export default function LandingPage() {
   return (
-    <div style={LIGHT_THEME_VARS} className="min-h-dvh bg-bg text-fg">
+    <div style={LIGHT_THEME_VARS} className="min-h-dvh bg-bg text-fg selection:bg-accent/15 selection:text-fg">
       <LandingNav />
 
       <main>
-        {/* HERO estilo Factorial: título + descripción + CTA + carrusel fiel de la app */}
-        <section className="relative overflow-hidden border-b border-line/70 pb-8 pt-10 sm:pb-12 sm:pt-16">
-          {/* Fondo atmosférico suave con la paleta de Gym Planner */}
+        {/* HERO: full-bleed atmospheric field bleeding to y=0, monumental headline, single CTA, live app stage */}
+        <section className="relative overflow-hidden border-b border-line/70 pb-12 pt-24 sm:pb-16 sm:pt-32 lg:pt-36">
           <div
-            aria-hidden
+            aria-hidden="true"
             className="pointer-events-none absolute inset-0 -z-10"
             style={{
               background:
-                "radial-gradient(60% 55% at 15% 85%, rgba(47, 85, 244, 0.14), transparent 70%), radial-gradient(55% 50% at 85% 80%, rgba(16, 185, 129, 0.13), transparent 70%), radial-gradient(50% 40% at 50% 0%, rgba(169, 186, 255, 0.16), transparent 65%)",
+                "radial-gradient(62% 52% at 14% 18%, rgba(47, 85, 244, 0.13), transparent 72%), radial-gradient(54% 48% at 86% 24%, rgba(16, 185, 129, 0.11), transparent 70%), radial-gradient(65% 45% at 50% 92%, rgba(169, 186, 255, 0.18), transparent 72%)",
             }}
           />
 
-          <div className="mx-auto max-w-3xl px-4 text-left sm:px-6 md:text-center lg:px-8">
-            <h1 className="font-display text-[38px] font-bold leading-[1.06] tracking-[-0.025em] text-fg sm:text-5xl lg:text-[56px]">
-              Tu asistente personal de entrenamiento y bienestar
+          <div className="mx-auto max-w-5xl px-4 text-center sm:px-6 lg:px-8">
+            <h1 className="mx-auto max-w-[16ch] font-display text-[clamp(2.65rem,6.4vw,5.15rem)] font-bold leading-[0.98] tracking-[-0.038em] text-fg [text-wrap:balance]">
+              Tu entrenador, tu diario y tu nutricionista.
             </h1>
 
-            <p className="mt-4 max-w-xl text-base leading-relaxed text-muted sm:text-lg md:mx-auto">
-              Tu planificador de gimnasio, nutrición y bienestar en un solo lugar.
+            <p className="mx-auto mt-6 max-w-xl text-base leading-relaxed text-muted [text-wrap:pretty]">
+              Planifica rutinas con RIR, registra comidas con IA y sigue tu bienestar diario sin hojas de cálculo.
             </p>
+
+            <div className="mt-8 flex justify-center">
+              <Link
+                href="/registro"
+                className="inline-flex h-12 items-center justify-center rounded-full bg-accent px-7 text-sm font-semibold text-accent-fg shadow-[0_14px_32px_-10px_rgba(47,85,244,0.6)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-[#2347e5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Empieza gratis
+              </Link>
+            </div>
           </div>
 
           <HeroAppCarousel />
         </section>
 
         {/* SECCIÓN 1: MOTIVACIÓN SIN FILTROS Y EL RETO */}
-        <section id="motivacion" className="scroll-mt-20 py-16 sm:py-24">
+        <section id="motivacion" className="scroll-mt-20 py-20 sm:py-28">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
-              <span className="inline-flex items-center rounded-full bg-warn-soft px-3 py-1 text-xs font-semibold text-warn">
-                Motivación sin filtros · El Reto
-              </span>
-              <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">
+              <h2 className="font-display text-3xl font-bold leading-[1.08] tracking-[-0.025em] text-fg [text-wrap:balance] sm:text-[2.5rem]">
                 El único planificador que te dice «go to the fucking gym» con cariño.
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-muted">
-                Elige el tono que mejor funciona contigo — humor gymbro, cañero sin excusas o motivación a tope — y deja
-                que las notificaciones y tu racha semanal te empujen justo cuando el sofá empieza a ganar.
+              <p className="mt-4 max-w-[60ch] text-base leading-relaxed text-muted">
+                Elige el tono que mejor funciona contigo — cañero sin excusas, humor gymbro o buena vibra — y deja que
+                las notificaciones y tu racha semanal te empujen justo cuando el sofá empieza a ganar.
               </p>
             </div>
 
-            <div className="mt-10">
+            <div className="mt-12">
               <MotivationShowcase />
             </div>
           </div>
         </section>
 
-        {/* SECCIÓN 2: FUNCIONALIDADES + RIR */}
-        <section id="funcionalidades" className="scroll-mt-20 border-y border-line/70 bg-surface/60 py-16 sm:py-24">
+        {/* SECCIÓN 2: FUNCIONALIDADES (ÍNDICE ARQUITECTÓNICO) + RIR */}
+        <section id="funcionalidades" className="scroll-mt-20 border-y border-line/70 bg-surface/65 py-20 sm:py-28">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
-              <span className="inline-flex items-center rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent-ink">
-                Planificación, actividades y registro
-              </span>
-              <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">
-                Todo lo que pasa en el gimnasio (y fuera de él), bajo control.
+              <h2 className="font-display text-3xl font-bold leading-[1.08] tracking-[-0.025em] text-fg [text-wrap:balance] sm:text-[2.5rem]">
+                Todo lo que pasa en el gimnasio y fuera de él, bajo control.
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-muted">
-                Diseñado para que en el gimnasio solo tengas que levantar hierro y tocar la pantalla lo mínimo: rutinas
-                claras, actividades extra, descansos medidos y progresión basada en datos reales.
+              <p className="mt-4 max-w-[60ch] text-base leading-relaxed text-muted">
+                Diseñado para que en el gimnasio solo levantes hierro y toques la pantalla lo mínimo: rutinas claras,
+                actividades extra, descansos medidos y progresión basada en datos reales.
               </p>
             </div>
 
-            <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {CORE_FEATURES.map((feat) => (
+            {/* Índice editorial 2×2 separado por hairlines (sin cajas genéricas ni badges decorativos) */}
+            <div className="mt-14 grid border-t border-line sm:grid-cols-2">
+              {CORE_FEATURES.map((feat, idx) => (
                 <article
                   key={feat.title}
-                  className="flex flex-col rounded-3xl border border-line bg-card p-6 shadow-xs transition-colors hover:border-accent/40"
+                  className={`flex items-start gap-5 border-b border-line py-8 sm:py-10 ${
+                    idx % 2 === 0 ? "sm:pr-10" : "sm:border-l sm:pl-10"
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <RestEmblem id={feat.emblem} className="h-14 w-14 shrink-0" />
-                    <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-semibold text-muted">
-                      {feat.badge}
-                    </span>
+                  <RestEmblem id={feat.emblem} className="h-14 w-14 shrink-0" />
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-bold leading-snug text-fg">{feat.title}</h3>
+                    <p className="mt-2 text-base leading-relaxed text-muted">{feat.desc}</p>
                   </div>
-                  <h3 className="mt-5 font-display text-lg font-bold leading-snug text-fg">{feat.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted">{feat.desc}</p>
                 </article>
               ))}
             </div>
 
             {/* Bloque interactivo de RIR */}
-            <div className="mt-10">
+            <div className="mt-16 sm:mt-20">
               <RirExplainer />
             </div>
           </div>
         </section>
 
         {/* SECCIÓN 3: BIENESTAR Y RETROSPECTIVA */}
-        <section id="bienestar" className="scroll-mt-20 py-16 sm:py-24">
+        <section id="bienestar" className="scroll-mt-20 py-20 sm:py-28">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
-              <span className="inline-flex items-center rounded-full bg-mint px-3 py-1 text-xs font-semibold text-mint-ink">
-                Bienestar y retrospectiva diaria
-              </span>
-              <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">
+              <h2 className="font-display text-3xl font-bold leading-[1.08] tracking-[-0.025em] text-fg [text-wrap:balance] sm:text-[2.5rem]">
                 No todo son kilos: registra cómo te sientes y aprende de ti.
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-muted">
-                Al cerrar el día anotas tu estado de ánimo, sueño, hidratación, molestias o una nota breve. Con el
-                tiempo descubres qué hábitos te hacen rendir mejor y cuándo tu cuerpo te pide descanso de verdad.
+              <p className="mt-4 max-w-[60ch] text-base leading-relaxed text-muted">
+                Al cerrar el día anotas tu ánimo, sueño, hidratación, molestias o una nota breve. Con el tiempo
+                descubres qué hábitos te hacen rendir mejor y cuándo tu cuerpo pide descanso de verdad.
               </p>
             </div>
 
-            <div className="mt-10">
+            <div className="mt-12">
               <WellbeingShowcase />
             </div>
           </div>
         </section>
 
-        {/* SECCIÓN 4: INTELIGENCIA ARTIFICIAL + INSTINCT */}
-        <section id="ia" className="scroll-mt-20 border-t border-line/70 bg-surface/60 py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        {/* SECCIÓN 4: ESCENARIO ATMOSPHERIC GLASS — COMIDAS CON IA + INSTINCT EN WHATSAPP */}
+        <section
+          id="ia"
+          className="relative scroll-mt-20 overflow-hidden bg-[#0b1228] py-20 text-[#edf2ff] sm:py-28"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(52% 44% at 14% 18%, rgba(47, 85, 244, 0.28), transparent 70%), radial-gradient(48% 42% at 86% 78%, rgba(16, 185, 129, 0.2), transparent 70%), radial-gradient(40% 34% at 72% 14%, rgba(169, 186, 255, 0.14), transparent 70%)",
+            }}
+          />
+
+          <div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
-              <span className="inline-flex items-center rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent-ink">
-                Inteligencia Artificial · Comidas e Instinct
-              </span>
-              <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">
+              <h2 className="font-display text-3xl font-bold leading-[1.08] tracking-[-0.025em] text-[#edf2ff] [text-wrap:balance] sm:text-[2.5rem]">
                 Tu comida con IA y tu asistente personal en WhatsApp.
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-muted">
+              <p className="mt-4 max-w-[60ch] text-base leading-relaxed text-[#a9b5d6]">
                 Olvídate de rellenar formularios eternos. Registra tus platos en lenguaje natural o con foto, y conecta
-                Gym Planner con <strong className="font-semibold text-fg">Instinct</strong> para planificar y rellenar
+                Gym Planner con <strong className="font-semibold text-white">Instinct</strong> para planificar y rellenar
                 tu día conversando directamente por WhatsApp.
               </p>
             </div>
 
-            <div className="mt-10">
+            <div className="mt-12">
               <InstinctShowcase />
             </div>
           </div>
         </section>
 
-        {/* CTA FINAL */}
-        <section className="py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <div className="relative overflow-hidden rounded-[2rem] bg-navy px-6 py-12 text-center text-white shadow-xl sm:px-12 sm:py-16">
-              <div
-                aria-hidden
-                className="pointer-events-none absolute -top-24 left-1/2 h-64 w-96 -translate-x-1/2 rounded-full bg-accent/35 blur-3xl"
-              />
-              <div className="relative mx-auto max-w-2xl">
-                <div className="mb-4 flex justify-center">
-                  <CelebrationEmblem id="went-to-the-gym" className="h-24 w-24" />
-                </div>
-                <h2 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
-                  Menos hojas de cálculo, menos excusas, más progreso.
-                </h2>
-                <p className="mt-4 text-base text-white/75">
-                  Empieza hoy tu plan semanal, activa tus avisos cañeros y lleva tus entrenos, comidas y bienestar en el
-                  mismo sitio.
-                </p>
-                <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-                  <Link
-                    href="/registro"
-                    className="inline-flex items-center justify-center rounded-2xl bg-accent px-6 py-3.5 text-sm font-semibold text-white shadow-md transition-opacity hover:opacity-90"
-                  >
-                    Crear cuenta gratis
-                  </Link>
-                  <Link
-                    href="/login"
-                    className="inline-flex items-center justify-center rounded-2xl border border-white/20 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-white/15"
-                  >
-                    Entrar a mi cuenta
-                  </Link>
-                </div>
-              </div>
+        {/* CTA FINAL: contraste arquitectónico limpio tras el escenario oscuro */}
+        <section className="py-24 sm:py-32">
+          <div className="mx-auto max-w-3xl px-4 text-center sm:px-6 lg:px-8">
+            <div className="mb-6 flex justify-center">
+              <CelebrationEmblem id="went-to-the-gym" className="h-24 w-24" />
+            </div>
+            <h2 className="font-display text-3xl font-bold leading-[1.06] tracking-[-0.028em] text-fg [text-wrap:balance] sm:text-[2.75rem]">
+              Menos excusas, más progreso real.
+            </h2>
+            <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-muted">
+              Empieza hoy tu plan semanal, activa tus avisos cañeros y lleva tus entrenos, comidas y bienestar en el
+              mismo sitio.
+            </p>
+            <div className="mt-8 flex flex-col items-center gap-4">
+              <Link
+                href="/registro"
+                className="inline-flex h-12 items-center justify-center rounded-full bg-accent px-8 text-sm font-semibold text-accent-fg shadow-[0_14px_32px_-10px_rgba(47,85,244,0.6)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-[#2347e5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Crear cuenta gratis
+              </Link>
+              <p className="text-sm text-muted">
+                ¿Ya tienes cuenta?{" "}
+                <Link
+                  href="/login"
+                  className="font-semibold text-fg underline decoration-line underline-offset-4 transition-colors hover:decoration-accent"
+                >
+                  Entra aquí
+                </Link>
+              </p>
             </div>
           </div>
         </section>
       </main>
 
       {/* FOOTER */}
-      <footer className="border-t border-line bg-card/60 py-10">
+      <footer className="border-t border-line py-10">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-sm text-muted sm:flex-row sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5">
             <img src="/icon.svg" alt="" className="h-6 w-6 rounded-md" />
-            <span className="font-display font-bold text-fg">Gym Planner</span>
+            <span className="font-display font-bold tracking-tight text-fg">Gym Planner</span>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-medium">
-            <a href="#motivacion" className="hover:text-fg">
+          <nav aria-label="Enlaces del pie" className="flex flex-wrap items-center justify-center gap-6 text-sm font-medium">
+            <a href="#motivacion" className="transition-colors hover:text-fg">
               Motivación
             </a>
-            <a href="#funcionalidades" className="hover:text-fg">
+            <a href="#funcionalidades" className="transition-colors hover:text-fg">
               Entreno y RIR
             </a>
-            <a href="#bienestar" className="hover:text-fg">
+            <a href="#bienestar" className="transition-colors hover:text-fg">
               Bienestar
             </a>
-            <a href="#ia" className="hover:text-fg">
+            <a href="#ia" className="transition-colors hover:text-fg">
               IA e Instinct
             </a>
-            <Link href="/login" className="hover:text-fg">
+            <Link href="/login" className="transition-colors hover:text-fg">
               Entrar
             </Link>
-            <Link href="/registro" className="hover:text-fg">
+            <Link href="/registro" className="transition-colors hover:text-fg">
               Registro
             </Link>
-          </div>
+          </nav>
         </div>
       </footer>
     </div>
