@@ -88,22 +88,31 @@ const MOODS: {
   },
 ];
 
+const WEEK_MOOD_RHYTHM = [
+  { day: "Lun", emoji: "🙂" },
+  { day: "Mar", emoji: "😄" },
+  { day: "Mié", emoji: "😄" },
+  { day: "Jue", emoji: "😮‍💨" },
+  { day: "Vie", emoji: "🙂" },
+  { day: "Sáb", emoji: "😄" },
+  { day: "Dom", emoji: "😄" },
+] as const;
+
 export function WellbeingShowcase() {
   const [moodId, setMoodId] = useState<MoodId>("great");
   const current = MOODS.find((m) => m.id === moodId) ?? MOODS[0];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      {/* Check-in interactivo */}
-      <div className="rounded-3xl border border-line bg-card p-6 shadow-sm lg:col-span-7">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-lg font-bold text-fg">¿Cómo te has sentido hoy?</h3>
-          <span className="rounded-full bg-card-2 px-2.5 py-1 text-[11px] font-medium text-muted">
-            Prueba a tocar uno
-          </span>
-        </div>
+    <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
+      {/* Izquierda: selector conectado + nota del día (sin tarjetas anidadas) */}
+      <div className="lg:col-span-6">
+        <p className="text-sm font-semibold text-fg">¿Cómo te has sentido hoy?</p>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6" role="radiogroup" aria-label="Estado de ánimo">
+        <div
+          className="mt-3 grid grid-cols-3 gap-1 rounded-2xl bg-card-2 p-1 sm:grid-cols-6"
+          role="radiogroup"
+          aria-label="Estado de ánimo"
+        >
           {MOODS.map((m) => {
             const active = m.id === moodId;
             return (
@@ -115,68 +124,67 @@ export function WellbeingShowcase() {
                 onClick={() => setMoodId(m.id)}
                 className={
                   active
-                    ? "flex flex-col items-center gap-1 rounded-2xl border border-accent bg-accent-soft px-2 py-3 text-accent-ink shadow-sm transition-all"
-                    : "flex flex-col items-center gap-1 rounded-2xl border border-line bg-surface px-2 py-3 text-muted transition-colors hover:bg-card-2 hover:text-fg"
+                    ? "flex flex-col items-center gap-1 rounded-xl bg-card px-2 py-3 text-fg shadow-xs transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    : "flex flex-col items-center gap-1 rounded-xl px-2 py-3 text-muted transition-colors duration-150 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 }
               >
-                <span className="text-2xl">{m.emoji}</span>
-                <span className="text-[11px] font-semibold">{m.label}</span>
+                <span className="text-xl leading-none" aria-hidden="true">
+                  {m.emoji}
+                </span>
+                <span className="text-xs font-semibold">{m.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="mt-5 rounded-2xl border border-line bg-surface p-4">
-          <div className="text-xs font-semibold text-muted">Factores y hábitos del día</div>
-          <div className="mt-2.5 flex flex-wrap gap-2">
+        <div className="mt-7 border-t border-line pt-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
             {current.tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center rounded-full border border-line bg-card px-3 py-1 text-xs font-medium text-fg"
-              >
+              <span key={tag} className="font-medium text-fg">
                 {tag}
               </span>
             ))}
           </div>
-          <div className="mt-4 border-t border-line pt-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Nota rápida</div>
-            <p className="mt-1 text-sm italic text-fg">«{current.note}»</p>
-          </div>
+
+          <blockquote className="mt-4 border-l-2 border-accent pl-4 text-base leading-relaxed text-fg">
+            “{current.note}”
+          </blockquote>
         </div>
       </div>
 
-      {/* Qué aprendes de ti */}
-      <div className="flex flex-col justify-between rounded-3xl border border-line bg-card p-6 shadow-sm lg:col-span-5">
-        <div>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <span className="inline-flex items-center rounded-full bg-mint px-3 py-1 text-xs font-semibold text-mint-ink">
-                Retrospectiva personal
-              </span>
-              <h3 className="mt-3 font-display text-xl font-bold text-fg">{current.insightTitle}</h3>
-            </div>
-            <div className="shrink-0">
-              {current.emblem.kind === "celebration" ? (
-                <CelebrationEmblem id={current.emblem.id} className="h-[72px] w-[72px]" />
-              ) : (
-                <RestEmblem id={current.emblem.id} className="h-[72px] w-[72px]" />
-              )}
-            </div>
+      {/* Derecha: superficie editorial pastel lila con lectura de patrones */}
+      <div className="rounded-[1.75rem] bg-[#f3eeff] p-7 text-[#2b1a54] sm:p-8 lg:col-span-6">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+          <div className="shrink-0">
+            {current.emblem.kind === "celebration" ? (
+              <CelebrationEmblem id={current.emblem.id} className="h-20 w-20" />
+            ) : (
+              <RestEmblem id={current.emblem.id} className="h-20 w-20" />
+            )}
           </div>
-          <p className="mt-2 text-sm leading-relaxed text-muted">{current.insightBody}</p>
+          <div>
+            <h3 className="font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-[#2b1a54]">
+              {current.insightTitle}
+            </h3>
+            <p className="mt-3 text-base leading-relaxed text-[#4f3b7d]">{current.insightBody}</p>
+          </div>
         </div>
 
-        <div className="mt-6 space-y-2.5 border-t border-line pt-5">
-          {[
-            { icon: "📊", text: "Correlación entre sueño, ánimo y rendimiento en el gym" },
-            { icon: "🌙", text: "Cierre del día en 30 segundos: pasos, actividad y cómo te sientes" },
-            { icon: "🧠", text: "Aprende qué hábitos te sientan bien y cuáles te drenan energía" },
-          ].map((item) => (
-            <div key={item.text} className="flex items-start gap-2.5 text-sm text-fg">
-              <span className="mt-0.5">{item.icon}</span>
-              <span className="text-muted">{item.text}</span>
-            </div>
-          ))}
+        <div className="mt-7 border-t border-[#dfd2fa] pt-5">
+          <div className="mb-3 flex items-center justify-between text-sm">
+            <span className="font-semibold text-[#2b1a54]">Ritmo de la última semana</span>
+            <span className="font-medium text-[#5833a6] tabular">6 / 7 días registrados</span>
+          </div>
+          <div className="grid grid-cols-7 gap-2 text-center">
+            {WEEK_MOOD_RHYTHM.map((item) => (
+              <div key={item.day} className="flex flex-col items-center gap-1 rounded-xl bg-white/65 py-2">
+                <span className="text-lg leading-none" aria-hidden="true">
+                  {item.emoji}
+                </span>
+                <span className="text-xs font-medium text-[#4f3b7d]">{item.day}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

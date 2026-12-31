@@ -14,8 +14,8 @@ const RIR_ITEMS: {
   id: RirKey;
   short: string;
   sub: string;
-  badgeCls: string;
-  activeBtnCls: string;
+  accentBarCls: string;
+  accentTextCls: string;
   emblem: { kind: "celebration"; id: CelebrationAnimationId } | { kind: "rest"; id: RestAnimationId };
   headline: string;
   explanation: string;
@@ -25,8 +25,8 @@ const RIR_ITEMS: {
     id: "easy",
     short: "Sobrado",
     sub: "RIR 3+",
-    badgeCls: "bg-mint text-mint-ink",
-    activeBtnCls: "border-mint-ink/30 bg-mint text-mint-ink shadow-sm",
+    accentBarCls: "bg-good",
+    accentTextCls: "text-mint-ink",
     emblem: { kind: "rest", id: "levelup" },
     headline: "Te quedaban 3 o más repeticiones en la recámara",
     explanation:
@@ -38,21 +38,21 @@ const RIR_ITEMS: {
     id: "ideal",
     short: "Bien",
     sub: "RIR 1–2",
-    badgeCls: "bg-accent-soft text-accent-ink",
-    activeBtnCls: "border-accent bg-accent-soft text-accent-ink shadow-sm",
+    accentBarCls: "bg-accent",
+    accentTextCls: "text-accent-ink",
     emblem: { kind: "celebration", id: "iron-science" },
     headline: "La zona dulce: 1 o 2 repeticiones antes del fallo",
     explanation:
       "Esfuerzo alto con técnica limpia. Máximo estímulo muscular sin acumular una fatiga que te arruine el resto de la semana.",
     coachAction:
-      "Señal de que la carga está clavada: mantén el peso hasta consolidar repeticiones y consolidar el progreso.",
+      "Señal de que la carga está clavada: mantén el peso hasta consolidar repeticiones y asegurar la progresión.",
   },
   {
     id: "limit",
     short: "Al fallo",
     sub: "RIR 0",
-    badgeCls: "bg-warn-soft text-warn",
-    activeBtnCls: "border-warn/40 bg-warn-soft text-warn shadow-sm",
+    accentBarCls: "bg-warn",
+    accentTextCls: "text-warn",
     emblem: { kind: "celebration", id: "over-9000" },
     headline: "No entraba ni media repetición más",
     explanation:
@@ -67,75 +67,75 @@ export function RirExplainer() {
   const current = RIR_ITEMS.find((r) => r.id === selected) ?? RIR_ITEMS[1];
 
   return (
-    <div id="rir" className="scroll-mt-24 rounded-3xl border border-line bg-card p-6 shadow-sm sm:p-8">
-      <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
-        <div className="lg:col-span-5">
-          <span className="inline-flex items-center rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent-ink">
-            Entrenamiento inteligente · RIR
-          </span>
-          <h3 className="mt-3 font-display text-2xl font-bold tracking-tight text-fg sm:text-3xl">
-            ¿Qué es el RIR y por qué cambia tu progreso?
-          </h3>
-          <p className="mt-3 text-sm leading-relaxed text-muted">
-            <strong className="text-fg">RIR (Reps in Reserve)</strong> mide cuántas repeticiones podrías haber hecho
-            más al terminar una serie. En lugar de levantar peso a ojo, en Gym Planner marcas tu sensación en{" "}
-            <strong className="text-fg">1 toque</strong> y el sistema sabe exactamente cuándo toca subir kilos.
-          </p>
+    <div id="rir" className="scroll-mt-24 grid gap-10 lg:grid-cols-12 lg:items-center">
+      <div className="lg:col-span-5">
+        <h3 className="font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-fg sm:text-3xl">
+          ¿Qué es el RIR y por qué cambia tu progreso?
+        </h3>
+        <p className="mt-4 text-base leading-relaxed text-muted">
+          <strong className="font-semibold text-fg">RIR (Reps in Reserve)</strong> mide cuántas repeticiones podrías
+          haber hecho más al terminar una serie. En lugar de levantar peso a ojo, marcas tu sensación en{" "}
+          <strong className="font-semibold text-fg">1 toque</strong> y el sistema sabe exactamente cuándo toca subir
+          kilos.
+        </p>
 
-          <div className="mt-5 flex flex-wrap gap-2" role="radiogroup" aria-label="Niveles de RIR">
-            {RIR_ITEMS.map((item) => {
-              const isSelected = item.id === selected;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  onClick={() => setSelected(item.id)}
-                  className={
-                    isSelected
-                      ? `flex flex-col items-start rounded-2xl border px-4 py-2.5 text-left transition-all ${item.activeBtnCls}`
-                      : "flex flex-col items-start rounded-2xl border border-line bg-surface px-4 py-2.5 text-left text-muted transition-colors hover:bg-card-2 hover:text-fg"
-                  }
-                >
-                  <span className="text-sm font-bold">{item.short}</span>
-                  <span className="font-mono text-[11px] opacity-80">{item.sub}</span>
-                </button>
-              );
-            })}
-          </div>
+        {/* Control segmentado conectado (sin botones sueltos) */}
+        <div
+          className="mt-7 grid grid-cols-3 rounded-2xl bg-card-2 p-1"
+          role="radiogroup"
+          aria-label="Niveles de RIR"
+        >
+          {RIR_ITEMS.map((item) => {
+            const isSelected = item.id === selected;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => setSelected(item.id)}
+                className={
+                  isSelected
+                    ? "flex flex-col items-start rounded-xl bg-card px-3.5 py-2.5 text-left text-fg shadow-xs transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    : "flex flex-col items-start rounded-xl px-3.5 py-2.5 text-left text-muted transition-colors duration-150 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                }
+              >
+                <span className="text-sm font-bold">{item.short}</span>
+                <span className="text-sm opacity-75 tabular">{item.sub}</span>
+              </button>
+            );
+          })}
         </div>
+      </div>
 
-        <div className="lg:col-span-7">
-          <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold ${current.badgeCls}`}>
-                {current.short} · {current.sub}
-              </span>
-              <span className="font-mono text-xs text-muted">Press banca · 4 × 8 · 70 kg</span>
-            </div>
+      {/* Superficie única limpia (sin tarjetas anidadas) */}
+      <div className="lg:col-span-7">
+        <div className="rounded-[1.75rem] border border-line bg-card p-6 shadow-[0_18px_48px_-24px_rgba(14,21,48,0.14)] sm:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4 text-sm">
+            <span className={`inline-flex items-center gap-2 font-semibold ${current.accentTextCls}`}>
+              <span className={`h-2 w-2 rounded-full ${current.accentBarCls}`} aria-hidden="true" />
+              {current.short} · {current.sub}
+            </span>
+            <span className="text-muted tabular">Press banca · 4 × 8 · 70 kg</span>
+          </div>
 
-            <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div className="shrink-0 self-start">
-                {current.emblem.kind === "celebration" ? (
-                  <CelebrationEmblem id={current.emblem.id} className="h-[84px] w-[84px]" />
-                ) : (
-                  <RestEmblem id={current.emblem.id} className="h-[84px] w-[84px]" />
-                )}
-              </div>
-              <div>
-                <h4 className="font-display text-lg font-bold text-fg">{current.headline}</h4>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted">{current.explanation}</p>
-              </div>
+          <div className="mt-6 flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div className="shrink-0 self-start">
+              {current.emblem.kind === "celebration" ? (
+                <CelebrationEmblem id={current.emblem.id} className="h-20 w-20" />
+              ) : (
+                <RestEmblem id={current.emblem.id} className="h-20 w-20" />
+              )}
             </div>
+            <div>
+              <h4 className="font-display text-base font-bold leading-snug text-fg">{current.headline}</h4>
+              <p className="mt-2 text-base leading-relaxed text-muted">{current.explanation}</p>
+            </div>
+          </div>
 
-            <div className="mt-5 rounded-xl border border-line bg-card p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-accent-text">
-                <span>⚡</span>
-                <span>Qué hace Gym Planner con este dato</span>
-              </div>
-              <p className="mt-1.5 text-sm leading-relaxed text-fg">{current.coachAction}</p>
-            </div>
+          <div className="mt-6 border-t border-line pt-5">
+            <p className="text-sm font-semibold text-accent-text">Qué hace Gym Planner</p>
+            <p className="mt-1.5 text-base leading-relaxed text-fg">{current.coachAction}</p>
           </div>
         </div>
       </div>
